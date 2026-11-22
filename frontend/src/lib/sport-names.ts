@@ -1,5 +1,6 @@
 // Display names only; exact API/training labels remain unchanged.
 export const sportNamesVi: Readonly<Record<string, string>> = {
+  'american football': 'Bóng bầu dục Mỹ',
   archery: 'Bắn cung',
   baseball: 'Bóng chày',
   basketball: 'Bóng rổ',
@@ -20,6 +21,7 @@ export const sportNamesVi: Readonly<Record<string, string>> = {
   'roller derby': 'Trượt patin đối kháng',
   'rollerblade racing': 'Đua patin',
   rugby: 'Bóng bầu dục',
+  soccer: 'Bóng đá',
   swimming: 'Bơi lội',
   tennis: 'Quần vợt',
   'uneven bars': 'Thể dục xà lệch',

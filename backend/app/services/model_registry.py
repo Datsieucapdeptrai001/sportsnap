@@ -28,7 +28,7 @@ MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="resnet50_finetune",
         name="ResNet50 (Fine-tune · 20 môn mới)",
-        description="Tinh chỉnh ResNet50 trên bộ 20 môn mới (có archery, boxing, tennis, volleyball)",
+        description="Tinh chỉnh ResNet50 trên bộ 20 môn mới (Kaggle Test 97.8%, Val 98.0%)",
         model_rel_path="models/ResNet50_finetune_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="resnet50",
@@ -68,7 +68,7 @@ MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="legacy_mobilenet_v2",
         name="MobileNetV2 (SportSnap · 20 môn chuẩn)",
-        description="Mô hình chính thức của đề tài SportSnap (20 môn chuẩn theo báo cáo)",
+        description="Mô hình chính thức của đề tài SportSnap (MobileNetV2 Kaggle v3 · Val 98.67%, Test 96.6%)",
         model_rel_path="backend/models/best_model.keras",
         labels_rel_path="backend/models/labels.json",
         preprocess="mobilenet_v2",
