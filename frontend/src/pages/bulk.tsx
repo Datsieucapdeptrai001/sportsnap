@@ -341,7 +341,7 @@ export function BulkPage({ active }: { active: boolean }) {
               {summary.uncertain > 0 && (
                 <Button
                   variant={view.uncertain ? 'default' : 'outline'}
-                  className={cn('shrink-0 rounded-full', view.uncertain ? 'border-amber-400 bg-amber-500 font-semibold text-slate-950 hover:bg-amber-400' : 'border-amber-400/50 text-amber-300 hover:bg-amber-400/10')}
+                  className={cn('shrink-0 rounded-full', view.uncertain ? 'border-amber-400 bg-amber-500 font-semibold text-slate-950 hover:bg-amber-400' : 'border-warning-line text-warning hover:bg-warning-surface')}
                   aria-pressed={view.uncertain}
                   onClick={() => { setLightboxIndex(null); setView(changeBulkFilters(view, { uncertain: !view.uncertain, label: '' })) }}
                 >
@@ -369,7 +369,15 @@ export function BulkPage({ active }: { active: boolean }) {
           {results && <>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-5" aria-label="Kết quả phân loại">
               {items.map((item) => <button key={`${jobId}:${item.index}`} type="button" onClick={() => setLightboxIndex(item.index)} aria-label={`Xem ảnh ${item.filename}`} className={cn('min-w-0 overflow-hidden rounded-xl border bg-card text-left transition-colors hover:border-foreground/40', item.is_uncertain ? 'border-warning-line' : 'border-border')}>
-                <div className="aspect-square overflow-hidden bg-lane"><BulkImage src={getBulkThumbnailUrl(jobId!, item.index)} filename={item.filename} /></div>
+                <div className="aspect-square overflow-hidden bg-lane">
+                  {item.error ? (
+                    <span className="flex size-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-muted-foreground">
+                      <ImageOff size={24} aria-hidden="true" />Tệp không hợp lệ
+                    </span>
+                  ) : (
+                    <BulkImage src={getBulkThumbnailUrl(jobId!, item.index)} filename={item.filename} />
+                  )}
+                </div>
                 <div className="space-y-2 p-2.5"><p className="truncate text-[11px] text-muted-foreground" title={item.filename}>{item.filename}</p>{item.error ? <p className="text-xs text-destructive">{fileErrors[item.error] ?? 'Không đọc được tệp'}</p> : <><div className="flex items-baseline justify-between gap-2"><p className="min-w-0 break-words text-sm leading-snug font-semibold" title={item.label ?? undefined}>{item.label ? sportNameVi(item.label) : ''}</p><p className="shrink-0 text-xs tabular-nums">{percent.format(item.confidence ?? 0)}</p></div><Progress value={(item.confidence ?? 0) * 100} label={`Độ tin cậy của ${item.filename}`} className={item.is_uncertain ? 'bg-warning-bar' : undefined} />{item.is_uncertain && <UncertainBadge />}</>}</div>
               </button>)}
             </div>

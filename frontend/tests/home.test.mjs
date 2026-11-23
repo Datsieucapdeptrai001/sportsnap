@@ -13,14 +13,14 @@ test('certain mapped result uses its own model and allows AR', () => {
 
 test('uncertain results block the predicted model and AR until confirmed; certain results load their model', () => {
   assert.deepEqual(pickSportModel({ label: 'field hockey', is_uncertain: true }, assets),
-    { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' })
+    { src: FALLBACK_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' })
   assert.equal(pickSportModel({ label: 'soccer', is_uncertain: false }, assets).src, '/models/soccer.glb')
   assert.equal(pickSportModel({ label: 'soccer', is_uncertain: false }, assets).arAllowed, true)
   assert.equal(pickSportModel({ label: 'curling', is_uncertain: false }, assets).src, '/models/curling.glb')
   assert.equal(pickSportModel({ label: 'broken', is_uncertain: false }, assets).src, '/models/broken.glb')
   assert.equal(pickSportModel({ label: 'toString', is_uncertain: false }, assets).src, '/models/tostring.glb')
   const idle = pickSportModel(null, assets)
-  assert.equal(idle.src, TROPHY_MODEL_SRC)
+  assert.equal(idle.src, FALLBACK_MODEL_SRC)
   assert.equal(idle.arAllowed, false)
 })
 

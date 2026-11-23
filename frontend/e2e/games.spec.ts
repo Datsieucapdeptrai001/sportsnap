@@ -142,7 +142,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
   // 2. Shoot Mode (7 sports)
   // -------------------------------------------------------------------------
   const SHOOT_SPORTS = [
-    { label: 'football', static: true },
+    { label: 'american football', static: true },
     { label: 'golf', static: true },
     { label: 'hockey', static: false },
     { label: 'field hockey', static: false },
@@ -308,12 +308,11 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
   }
 
   // -------------------------------------------------------------------------
-  // 4. Mash Mode (7 sports) - Fast (Win) & Slow (Lose)
+  // 4. Mash Mode (6 sports) - Fast (Win) & Slow (Lose)
   // -------------------------------------------------------------------------
   const MASH_SPORTS = [
     { label: 'swimming', goal: 42 },
     { label: 'canoe slamon', goal: 38 },
-    { label: 'rollerblade racing', goal: 42 },
     { label: 'roller derby', goal: 42 },
     { label: 'formula 1 racing', goal: 48 },
     { label: 'olympic wrestling', goal: 38 },

@@ -62,6 +62,15 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
   const [highScore, setHighScore] = useState(readBasketballBest)
   const [feedback, setFeedback] = useState<string | null>('Vuốt lên để ném bóng vào rổ!')
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [renderAttempt, setRenderAttempt] = useState(0)
+  const [webglError, setWebglError] = useState<string | null>(null)
+  const cameraActiveRef = useRef(camera.active)
+  const webglDiagRef = useRef({
+    canvasWidth: 0,
+    canvasHeight: 0,
+    contextLost: false,
+    renderedFrames: 0,
+  })
 
   // Game references
   const stateRef = useRef<{
@@ -98,6 +107,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
 
   // Update floor opacity smoothly without rebuilding the scene
   useEffect(() => {
+    cameraActiveRef.current = camera.active
     if (floorMatRef.current) {
       floorMatRef.current.opacity = camera.active ? 0.25 : 0.85
       floorMatRef.current.needsUpdate = true
@@ -117,6 +127,10 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
           result: null,
           best: stateRef.current.highScore,
           ballState: stateRef.current.ballState,
+          canvasWidth: webglDiagRef.current.canvasWidth,
+          canvasHeight: webglDiagRef.current.canvasHeight,
+          contextLost: webglDiagRef.current.contextLost,
+          renderedFrames: webglDiagRef.current.renderedFrames,
         })
         return () => {
           delete (window as unknown as Record<string, unknown>).__SPORTSNAP_AR__
@@ -125,27 +139,62 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     }
   }, [])
 
-  // Three.js main game loop and scene setup (runs ONCE on mount)
+  // Three.js main game loop and scene setup (resilient to 0x0 initial layout and WebGL context loss)
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
     const state = stateRef.current
+    state.isAiming = false
+    state.ballState = 'idle'
+    state.ballVelocity.set(0, 0, 0)
+    state.ballSpin.set(0, 0, 0)
+    webglDiagRef.current = { canvasWidth: 0, canvasHeight: 0, contextLost: false, renderedFrames: 0 }
 
-    const width = container.clientWidth
-    const height = container.clientHeight
+    const initialWidth = Math.max(container.clientWidth, 1)
+    const initialHeight = Math.max(container.clientHeight, 1)
 
     // Scene, Camera, Renderer
     const scene = new THREE.Scene()
-    const threeCamera = new THREE.PerspectiveCamera(50, width / height, 0.1, 100)
+    const threeCamera = new THREE.PerspectiveCamera(50, initialWidth / initialHeight, 0.1, 100)
     threeCamera.position.set(0, 1.45, 3.4)
     threeCamera.lookAt(0, 1.7, -2.4)
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setSize(width, height)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' })
+    } catch {
+      webglDiagRef.current.contextLost = true
+      let cancelled = false
+      queueMicrotask(() => {
+        if (!cancelled) setWebglError('Trình duyệt chưa khởi tạo được đồ họa 3D (WebGL). Bấm Tải lại sân 3D để thử lại.')
+      })
+      return () => { cancelled = true }
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(initialWidth, initialHeight)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    container.appendChild(renderer.domElement)
+    const domElement = renderer.domElement
+    domElement.style.display = 'block'
+    domElement.style.width = '100%'
+    domElement.style.height = '100%'
+    container.appendChild(domElement)
+
+    let contextLost = false
+    let animId = 0
+
+    const syncSize = () => {
+      const w = container.clientWidth
+      const h = container.clientHeight
+      if (w <= 0 || h <= 0) return false
+      threeCamera.aspect = w / h
+      threeCamera.updateProjectionMatrix()
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(w, h, false)
+      webglDiagRef.current.canvasWidth = domElement.width
+      webglDiagRef.current.canvasHeight = domElement.height
+      return true
+    }
 
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.0)
@@ -169,7 +218,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
       roughness: 0.6,
       metalness: 0.1,
       transparent: true,
-      opacity: 0.85,
+      opacity: cameraActiveRef.current ? 0.25 : 0.85,
     })
     floorMatRef.current = floorMat
     const floor = new THREE.Mesh(floorGeo, floorMat)
@@ -388,17 +437,21 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     window.addEventListener('pointercancel', onPointerCancel)
 
     // Animation & Physics Loop
-    let animId: number
     let lastTime = performance.now()
     const gravity = BASKETBALL_GRAVITY
     const rimPos = rim.position
     const backboardZ = backboard.position.z + 0.03
 
     function animate() {
+      if (contextLost) return
       animId = requestAnimationFrame(animate)
       const now = performance.now()
       const dt = Math.min((now - lastTime) / 1000, 0.05)
       lastTime = now
+
+      if (container && (domElement.width <= 1 || domElement.height <= 1)) {
+        syncSize()
+      }
 
       // Idle ball floating animation
       if (stateRef.current.ballState === 'idle') {
@@ -477,8 +530,9 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
             scheduleBallReset(2200)
             break
           } else if (
-            Math.abs(distToRimCenter - rimRadius) < 0.08 &&
-            Math.abs(verticalDist) < 0.09
+            distToRimCenter > rimRadius * 0.82 &&
+            Math.abs(distToRimCenter - rimRadius) < 0.06 &&
+            Math.abs(verticalDist) < 0.06
           ) {
             // Rim edge collision
             vel.y = Math.abs(vel.y) * 0.55
@@ -527,31 +581,56 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
         }
       }
 
-      renderer.render(scene, threeCamera)
+      if (container && container.clientWidth > 0 && container.clientHeight > 0 && !contextLost) {
+        renderer.render(scene, threeCamera)
+        webglDiagRef.current.canvasWidth = domElement.width
+        webglDiagRef.current.canvasHeight = domElement.height
+        webglDiagRef.current.renderedFrames += 1
+      }
     }
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      contextLost = true
+      webglDiagRef.current.contextLost = true
+      cancelAnimationFrame(animId)
+      setWebglError('Kết nối đồ họa 3D (WebGL) tạm bị gián đoạn. Bấm Tải lại sân 3D để tiếp tục.')
+    }
+
+    const onContextRestored = () => {
+      contextLost = false
+      webglDiagRef.current.contextLost = false
+      setWebglError(null)
+      syncSize()
+      lastTime = performance.now()
+      animate()
+    }
+
+    domElement.addEventListener('webglcontextlost', onContextLost, false)
+    domElement.addEventListener('webglcontextrestored', onContextRestored, false)
+
+    // Sync dimensions immediately and whenever container resizes (e.g., <dialog> showModal or orientation change)
+    syncSize()
+    const resizeObserver = new ResizeObserver(() => {
+      syncSize()
+    })
+    resizeObserver.observe(container)
+    window.addEventListener('resize', syncSize)
 
     animate()
 
-    // Resize handling
-    const onResize = () => {
-      if (!container) return
-      const w = container.clientWidth
-      const h = container.clientHeight
-      threeCamera.aspect = w / h
-      threeCamera.updateProjectionMatrix()
-      renderer.setSize(w, h)
-    }
-    window.addEventListener('resize', onResize)
-
     return () => {
       cancelAnimationFrame(animId)
-      window.removeEventListener('resize', onResize)
+      resizeObserver.disconnect()
+      window.removeEventListener('resize', syncSize)
       container.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerCancel)
+      domElement.removeEventListener('webglcontextlost', onContextLost)
+      domElement.removeEventListener('webglcontextrestored', onContextRestored)
       if (resetTimer) window.clearTimeout(resetTimer)
 
-      // Thorough cleanup to prevent WebGL memory leaks
+      // Thorough cleanup + release browser WebGL context slot immediately
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) disposeMesh(obj)
       })
@@ -559,14 +638,22 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
         disposeMesh(item.mesh)
       }
       state.confetti = []
+      state.isAiming = false
+      state.ballState = 'idle'
 
       floorMatRef.current = null
       renderer.dispose()
-      if (container.contains(renderer.domElement)) {
-        container.removeChild(renderer.domElement)
+      try {
+        const gl = renderer.getContext()
+        if (gl && !gl.isContextLost()) renderer.forceContextLoss()
+      } catch {
+        // Ignore context-loss cleanup errors on restricted WebGL implementations
+      }
+      if (container.contains(domElement)) {
+        container.removeChild(domElement)
       }
     }
-  }, [])
+  }, [renderAttempt])
 
   function resetGame() {
     setScore(0)
@@ -595,6 +682,23 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
 
       {/* 3D WebGL Canvas Container */}
       <div ref={containerRef} className="absolute inset-0 size-full cursor-grab active:cursor-grabbing touch-none" />
+
+      {/* WebGL Recovery Overlay */}
+      {webglError && (
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center">
+          <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
+          <Button
+            variant="outline"
+            className="min-h-11 border-white/30 bg-white/10 text-white hover:bg-white/20"
+            onClick={() => {
+              setWebglError(null)
+              setRenderAttempt((n) => n + 1)
+            }}
+          >
+            <RotateCcw size={16} aria-hidden="true" />Tải lại sân 3D
+          </Button>
+        </div>
+      )}
 
       {/* Top HUD: Score & Controls */}
       <div className="relative z-10 flex items-center justify-between p-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
@@ -663,7 +767,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
 
       {/* Center Feedback Banner */}
       {feedback && (
-        <div className="pointer-events-none absolute top-14 inset-x-0 z-10 flex justify-center px-4">
+        <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4 ${camera.active ? 'top-22' : 'top-14'}`}>
           <div className="rounded-full bg-black/75 backdrop-blur-md border border-white/20 px-4 py-1.5 text-xs font-medium text-amber-300 shadow-lg text-center animate-in fade-in slide-in-from-top-2">
             {feedback}
           </div>

@@ -8,11 +8,10 @@ const REPORT_DIR = path.resolve(__dirname, '..', 'e2e-report')
 const REPORT_FILE = path.join(REPORT_DIR, 'results.json')
 
 export const ALL_LABELS = [
-  'archery', 'baseball', 'basketball', 'boxing', 'canoe slamon',
-  'field hockey', 'figure skating pairs', 'figure skating women',
-  'football', 'formula 1 racing', 'golf', 'high jump', 'hockey',
-  'nascar racing', 'olympic wrestling', 'polo', 'rings', 'roller derby',
-  'rollerblade racing', 'rugby', 'swimming', 'tennis', 'uneven bars', 'volleyball',
+  'american football', 'archery', 'baseball', 'basketball', 'boxing',
+  'canoe slamon', 'field hockey', 'figure skating women', 'formula 1 racing',
+  'golf', 'high jump', 'hockey', 'olympic wrestling', 'polo', 'roller derby',
+  'soccer', 'swimming', 'tennis', 'uneven bars', 'volleyball',
 ]
 
 // 1x1 valid JPEG bytes
@@ -45,7 +44,11 @@ export interface ArGameSnapshot {
   zoneWidth?: number
   targetX?: number
   targetY?: number
-  ballState?: 'idle' | 'flying' | 'scored' | 'missed'
+  ballState?: 'idle' | 'flying' | 'scored' | 'saved' | 'missed'
+  canvasWidth?: number
+  canvasHeight?: number
+  contextLost?: boolean
+  renderedFrames?: number
 }
 
 export interface E2eReportEntry {
@@ -83,8 +86,21 @@ export async function setupCameraTracking(page: Page): Promise<void> {
   })
 }
 
-export async function setupMockApi(page: Page, targetLabel = 'basketball'): Promise<{ setLabel: (label: string) => void }> {
+export interface MockPredictionOverride {
+  label: string
+  confidence: number
+  is_uncertain: boolean
+  threshold?: number
+  top3: Array<{ label: string; confidence: number }>
+}
+
+export async function setupMockApi(
+  page: Page,
+  targetLabel = 'basketball',
+  override: MockPredictionOverride | null = null,
+): Promise<{ setLabel: (label: string) => void; setOverride: (next: MockPredictionOverride | null) => void }> {
   let currentLabel = targetLabel
+  let currentOverride = override
 
   await page.route('**/api/classes', (route) => {
     void route.fulfill({
@@ -102,11 +118,11 @@ export async function setupMockApi(page: Page, targetLabel = 'basketball'): Prom
         active_model_id: 'default',
         models: [{
           id: 'default',
-          name: 'ResNet50',
+          name: 'MobileNetV2',
           description: 'Production model',
-          preprocess: 'resnet50',
+          preprocess: 'mobilenet_v2',
           num_classes: ALL_LABELS.length,
-          size_mb: 26,
+          size_mb: 9.27,
           active: true,
         }],
       }),
@@ -121,55 +137,100 @@ export async function setupMockApi(page: Page, targetLabel = 'basketball'): Prom
         status: 'ok',
         model_loaded: true,
         num_classes: ALL_LABELS.length,
-        preprocess: 'resnet50',
+        preprocess: 'mobilenet_v2',
+      }),
+    })
+  })
+
+  await page.route('**/api/corrections', (route) => {
+    void route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 1,
+        batch_id: null,
+        image_sha1: 'e2e-sha1',
+        previous_label: currentOverride?.label ?? currentLabel,
+        predicted_label: currentOverride?.label ?? currentLabel,
+        corrected_label: currentLabel,
+        confidence: currentOverride?.confidence ?? 0.99,
+        model_id: 'default',
+        created_at: new Date().toISOString(),
+        undone_at: null,
       }),
     })
   })
 
   await page.route('**/api/predict**', (route) => {
-    const others = ['golf', 'tennis', 'football', 'basketball'].filter((l) => l !== currentLabel)
+    const others = ['golf', 'tennis', 'american football', 'basketball'].filter((l) => l !== currentLabel)
+    const payload = currentOverride
+      ? {
+          label: currentOverride.label,
+          confidence: currentOverride.confidence,
+          is_uncertain: currentOverride.is_uncertain,
+          threshold: currentOverride.threshold ?? 0.6,
+          latency_ms: 8,
+          top3: currentOverride.top3,
+        }
+      : {
+          label: currentLabel,
+          confidence: 0.99,
+          is_uncertain: false,
+          threshold: 0.6,
+          latency_ms: 8,
+          top3: [
+            { label: currentLabel, confidence: 0.99 },
+            { label: others[0], confidence: 0.005 },
+            { label: others[1], confidence: 0.005 },
+          ],
+        }
     void route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({
-        label: currentLabel,
-        confidence: 0.99,
-        is_uncertain: false,
-        threshold: 0.5,
-        latency_ms: 8,
-        top3: [
-          { label: currentLabel, confidence: 0.99 },
-          { label: others[0], confidence: 0.005 },
-          { label: others[1], confidence: 0.005 },
-        ],
-      }),
+      body: JSON.stringify(payload),
     })
   })
 
   await page.route('**/api/scan', (route) => {
-    const others = ['golf', 'tennis', 'football', 'basketball'].filter((l) => l !== currentLabel)
+    const others = ['golf', 'tennis', 'american football', 'basketball'].filter((l) => l !== currentLabel)
+    const payload = currentOverride
+      ? {
+          label: currentOverride.label,
+          confidence: currentOverride.confidence,
+          is_uncertain: currentOverride.is_uncertain,
+          threshold: currentOverride.threshold ?? 0.6,
+          latency_ms: 10,
+          agreement: 1,
+          per_frame: [
+            { label: currentOverride.label, confidence: currentOverride.confidence },
+            { label: currentOverride.label, confidence: currentOverride.confidence },
+          ],
+          top3: currentOverride.top3,
+        }
+      : {
+          label: currentLabel,
+          confidence: 0.99,
+          is_uncertain: false,
+          threshold: 0.6,
+          latency_ms: 10,
+          agreement: 1,
+          per_frame: [{ label: currentLabel, confidence: 0.99 }],
+          top3: [
+            { label: currentLabel, confidence: 0.99 },
+            { label: others[0], confidence: 0.005 },
+            { label: others[1], confidence: 0.005 },
+          ],
+        }
     void route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({
-        label: currentLabel,
-        confidence: 0.99,
-        is_uncertain: false,
-        threshold: 0.5,
-        latency_ms: 10,
-        agreement: 1,
-        per_frame: [{ label: currentLabel, confidence: 0.99 }],
-        top3: [
-          { label: currentLabel, confidence: 0.99 },
-          { label: others[0], confidence: 0.005 },
-          { label: others[1], confidence: 0.005 },
-        ],
-      }),
+      body: JSON.stringify(payload),
     })
   })
 
   return {
     setLabel: (label: string) => { currentLabel = label },
+    setOverride: (next: MockPredictionOverride | null) => { currentOverride = next },
   }
 }
 
@@ -187,7 +248,9 @@ export async function openArDialog(page: Page, label: string): Promise<void> {
     buffer: DUMMY_JPEG,
   })
 
-  const openBtn = page.locator('button:has-text("🎮 Chơi & xem AR"), button:has-text("🏀 Ném bóng rổ AR")').first()
+  const openBtn = page.locator(
+    'button:has-text("🎮 Chơi & xem AR"), button:has-text("🏀 Ném bóng rổ 3D AR"), button:has-text("⚽ Sút phạt đền 3D AR"), button:has-text("🏀 Ném bóng rổ AR")',
+  ).first()
   await openBtn.waitFor({ state: 'visible', timeout: 5000 })
   await openBtn.click()
 

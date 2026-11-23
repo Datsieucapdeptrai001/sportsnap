@@ -92,7 +92,7 @@ export function pickSportModel(
   result: { label: string; is_uncertain?: boolean } | null,
   assets: Readonly<Partial<Record<string, ArAsset>>> = SPORT_MODEL_ASSETS,
 ): SportModel {
-  if (!result) return { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'idle' }
-  if (result.is_uncertain) return { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' }
+  if (!result) return { src: FALLBACK_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'idle' }
+  if (result.is_uncertain) return { src: FALLBACK_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' }
   return { src: sportModelAsset(result.label, assets).glb, isFallback: false, arAllowed: true, reason: 'mapped' }
 }

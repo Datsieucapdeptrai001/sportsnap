@@ -6,6 +6,7 @@ import {
   Database,
   FolderUp,
   History,
+  ImageOff,
   ImagePlus,
   LoaderCircle,
   RotateCcw,
@@ -53,6 +54,19 @@ import { cn } from '../lib/utils'
 const capitalize = (label: string) => label.charAt(0).toUpperCase() + label.slice(1)
 
 const pct = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 })
+
+function LibraryThumb({ src, alt, className }: { src: string; alt: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <span className={cn('flex flex-col items-center justify-center gap-1 bg-muted/60 p-2 text-center text-[11px] text-muted-foreground', className)}>
+        <ImageOff size={18} aria-hidden="true" />
+        <span>Thiếu ảnh</span>
+      </span>
+    )
+  }
+  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className={className} />
+}
 
 const EXAMPLE_QUERIES = [
   'bắn cung',
@@ -407,7 +421,7 @@ export function LibraryPage({ active }: { active: boolean }) {
               {items.map((item) => (
                 <Card key={item.image_id} className="overflow-hidden rounded-2xl p-0">
                   <div className="relative aspect-[4/3] overflow-hidden bg-muted/40">
-                    <img src={item.thumb_url} alt={`Ảnh ${item.label}`} loading="lazy" decoding="async" className="size-full object-cover" />
+                    <LibraryThumb src={item.thumb_url} alt={`Ảnh ${item.label}`} className="size-full object-cover" />
                     {item.status === 'review' && item.label_source !== 'human' && (
                       <span className="absolute top-2 left-2 rounded-full bg-amber-400/90 px-2 py-0.5 text-[11px] font-semibold text-slate-950">
                         Cần xác nhận
@@ -447,7 +461,7 @@ export function LibraryPage({ active }: { active: boolean }) {
                       </Button>
                       <Button
                         variant="outline"
-                        className="min-h-9 px-2.5 py-1 text-xs text-emerald-400 hover:text-emerald-300"
+                        className="min-h-9 px-2.5 py-1 text-xs text-primary hover:bg-primary/10"
                         title="Xem mô hình 3D & trải nghiệm AR"
                         aria-label={`Xem mô hình 3D AR cho môn ${sportNameVi(item.label)}`}
                         onClick={() => setArSport(item.label)}
@@ -520,7 +534,7 @@ export function LibraryPage({ active }: { active: boolean }) {
                       )}
                     >
                       <div className="relative aspect-square overflow-hidden rounded-lg bg-muted/40">
-                        <img src={m.thumb_url} alt="Ảnh trong nhóm trùng"className="size-full object-cover" />
+                        <LibraryThumb src={m.thumb_url} alt="Ảnh trong nhóm trùng" className="size-full object-cover" />
                         {m.is_best && (
                           <span className="absolute top-2 left-2 rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-semibold text-slate-950">
                             Ảnh đẹp nhất
@@ -674,7 +688,7 @@ export function LibraryPage({ active }: { active: boolean }) {
               <div className="grid gap-3 md:grid-cols-2">
                 {reviewItems.map((item) => (
                   <div key={item.image_id} className="flex gap-3 rounded-2xl border border-border bg-background/40 p-3">
-                    <img src={item.thumb_url} alt={`Ảnh AI đoán là ${sportNameVi(item.top1_label)}`} className="size-24 shrink-0 rounded-xl object-cover" />
+                    <LibraryThumb src={item.thumb_url} alt={`Ảnh AI đoán là ${sportNameVi(item.top1_label)}`} className="size-24 shrink-0 rounded-xl object-cover" />
                     <div className="min-w-0 flex-1 space-y-2 text-xs">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {item.label_source === 'human' ? (

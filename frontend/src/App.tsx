@@ -144,7 +144,7 @@ function App() {
       <a href="#main-content" className="sr-only z-50 rounded-xl bg-card p-4 focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
         Đến nội dung chính
       </a>
-      <aside className="z-20 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-md md:fixed md:inset-y-0 md:left-0 md:flex md:w-60 md:flex-col md:border-r md:border-b-0 md:px-4 md:py-6">
+      <aside className="z-20 border-b border-border bg-card px-4 py-3 md:fixed md:inset-y-0 md:left-0 md:flex md:w-60 md:flex-col md:border-r md:border-b-0 md:bg-card/95 md:px-4 md:py-6 md:backdrop-blur-md">
         <div className="flex items-center justify-between gap-2">
           <a
             href="#"

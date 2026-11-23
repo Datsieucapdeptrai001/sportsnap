@@ -122,6 +122,15 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
   const [highScore, setHighScore] = useState(readSoccerBest)
   const [feedback, setFeedback] = useState<string>('Vuốt lên để sút phạt đền 3D!')
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [renderAttempt, setRenderAttempt] = useState(0)
+  const [webglError, setWebglError] = useState<string | null>(null)
+  const cameraActiveRef = useRef(camera.active)
+  const webglDiagRef = useRef({
+    canvasWidth: 0,
+    canvasHeight: 0,
+    contextLost: false,
+    renderedFrames: 0,
+  })
 
   const stateRef = useRef({
     score: 0,
@@ -148,6 +157,7 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
   }, [score, streak, highScore, soundEnabled])
 
   useEffect(() => {
+    cameraActiveRef.current = camera.active
     if (pitchMatRef.current) {
       pitchMatRef.current.opacity = camera.active ? 0.24 : 0.92
       pitchMatRef.current.needsUpdate = true
@@ -155,9 +165,39 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
   }, [camera.active])
 
   useEffect(() => {
+    if (import.meta.env.DEV) {
+      if (typeof window !== 'undefined' && window.location.search.includes('e2e=1')) {
+        ;(window as unknown as { __SPORTSNAP_AR__?: () => unknown }).__SPORTSNAP_AR__ = () => ({
+          label: 'soccer',
+          mode: 'soccer',
+          phase: 'playing',
+          score: stateRef.current.score,
+          streak: stateRef.current.streak,
+          left: null,
+          result: null,
+          best: stateRef.current.highScore,
+          ballState: stateRef.current.ballState,
+          canvasWidth: webglDiagRef.current.canvasWidth,
+          canvasHeight: webglDiagRef.current.canvasHeight,
+          contextLost: webglDiagRef.current.contextLost,
+          renderedFrames: webglDiagRef.current.renderedFrames,
+        })
+        return () => {
+          delete (window as unknown as Record<string, unknown>).__SPORTSNAP_AR__
+        }
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     const container = containerRef.current
     if (!container) return
     const state = stateRef.current
+    state.isAiming = false
+    state.ballState = 'idle'
+    state.vel.set(0, 0, 0)
+    state.spinY = 0
+    webglDiagRef.current = { canvasWidth: 0, canvasHeight: 0, contextLost: false, renderedFrames: 0 }
 
     const width = Math.max(container.clientWidth, 1)
     const height = Math.max(container.clientHeight, 1)
@@ -167,12 +207,26 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
     threeCam.position.set(0, 1.35, 5.4)
     threeCam.lookAt(0, 0.85, SOCCER_GOAL_Z)
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setSize(width, height)
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' })
+    } catch {
+      webglDiagRef.current.contextLost = true
+      let cancelled = false
+      queueMicrotask(() => {
+        if (!cancelled) setWebglError('Trình duyệt chưa khởi tạo được đồ họa 3D (WebGL). Bấm Tải lại sân 3D để thử lại.')
+      })
+      return () => { cancelled = true }
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(width, height)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    container.appendChild(renderer.domElement)
+    const dom = renderer.domElement
+    dom.style.display = 'block'
+    dom.style.width = '100%'
+    dom.style.height = '100%'
+    container.appendChild(dom)
 
     scene.add(new THREE.AmbientLight(0xffffff, 1.05))
     const sun = new THREE.DirectionalLight(0xffffff, 1.8)
@@ -186,7 +240,7 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       color: 0x15803d,
       roughness: 0.9,
       transparent: true,
-      opacity: camera.active ? 0.24 : 0.92,
+      opacity: cameraActiveRef.current ? 0.24 : 0.92,
     })
     pitchMatRef.current = pitchMat
     const pitch = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), pitchMat)
@@ -381,28 +435,46 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       setFeedback('Bóng đang bay…')
     }
 
-    const dom = renderer.domElement
+    const onCancel = () => {
+      state.isAiming = false
+      arrowMat.opacity = 0
+    }
+
     dom.addEventListener('pointerdown', onDown)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
 
-    const onResize = () => {
-      const w = Math.max(container.clientWidth, 1)
-      const h = Math.max(container.clientHeight, 1)
-      threeCam.aspect = w / h
-      threeCam.updateProjectionMatrix()
-      renderer.setSize(w, h)
-    }
-    const resizeObs = new ResizeObserver(onResize)
-    resizeObs.observe(container)
-
+    let contextLost = false
     let raf = 0
     let prev = performance.now()
 
+    const syncSize = () => {
+      const w = container.clientWidth
+      const h = container.clientHeight
+      if (w <= 0 || h <= 0) return false
+      threeCam.aspect = w / h
+      threeCam.updateProjectionMatrix()
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(w, h, false)
+      webglDiagRef.current.canvasWidth = dom.width
+      webglDiagRef.current.canvasHeight = dom.height
+      return true
+    }
+    syncSize()
+    const resizeObs = new ResizeObserver(() => { syncSize() })
+    resizeObs.observe(container)
+    window.addEventListener('resize', syncSize)
+
     const animate = (now: number) => {
+      if (contextLost) return
       raf = requestAnimationFrame(animate)
       const dt = Math.min((now - prev) / 1000, 0.05)
       prev = now
+
+      if (dom.width <= 1 || dom.height <= 1) {
+        syncSize()
+      }
 
       // Move goalkeeper faster as streak rises
       const tSec = now / 1000
@@ -507,21 +579,60 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
         }
       }
 
-      renderer.render(scene, threeCam)
+      if (container.clientWidth > 0 && container.clientHeight > 0 && !contextLost) {
+        renderer.render(scene, threeCam)
+        webglDiagRef.current.canvasWidth = dom.width
+        webglDiagRef.current.canvasHeight = dom.height
+        webglDiagRef.current.renderedFrames += 1
+      }
     }
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      contextLost = true
+      webglDiagRef.current.contextLost = true
+      cancelAnimationFrame(raf)
+      setWebglError('Kết nối đồ họa 3D (WebGL) tạm bị gián đoạn. Bấm Tải lại sân 3D để tiếp tục.')
+    }
+
+    const onContextRestored = () => {
+      contextLost = false
+      webglDiagRef.current.contextLost = false
+      setWebglError(null)
+      syncSize()
+      prev = performance.now()
+      raf = requestAnimationFrame(animate)
+    }
+
+    dom.addEventListener('webglcontextlost', onContextLost, false)
+    dom.addEventListener('webglcontextrestored', onContextRestored, false)
     raf = requestAnimationFrame(animate)
 
     return () => {
       cancelAnimationFrame(raf)
       resizeObs.disconnect()
+      window.removeEventListener('resize', syncSize)
       dom.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      dom.removeEventListener('webglcontextlost', onContextLost)
+      dom.removeEventListener('webglcontextrestored', onContextRestored)
+      state.isAiming = false
+      state.ballState = 'idle'
+      state.confetti = []
+      pitchMatRef.current = null
       disposeScene(scene)
       renderer.dispose()
+      try {
+        const gl = renderer.getContext()
+        if (gl && !gl.isContextLost()) renderer.forceContextLoss()
+      } catch {
+        // Ignore context-loss cleanup errors
+      }
       dom.remove()
     }
-  }, [camera.active])
+  }, [renderAttempt])
 
   function resetMatch() {
     setScore(0)
@@ -540,6 +651,22 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       />
       {camera.active && <div className="pointer-events-none absolute inset-0 bg-black/20" aria-hidden="true" />}
       <div ref={containerRef} className="absolute inset-0 size-full touch-none" aria-label="Trò chơi 3D Sút phạt đền AR" />
+
+      {webglError && (
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center">
+          <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
+          <Button
+            variant="outline"
+            className="min-h-11 border-white/30 bg-white/10 text-white hover:bg-white/20"
+            onClick={() => {
+              setWebglError(null)
+              setRenderAttempt((n) => n + 1)
+            }}
+          >
+            <RotateCcw size={16} aria-hidden="true" />Tải lại sân 3D
+          </Button>
+        </div>
+      )}
 
       <div className="relative z-10 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/40 to-transparent p-3">
         <div className="flex flex-wrap items-center gap-2">

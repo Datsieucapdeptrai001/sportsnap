@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ModelViewerElement } from '@google/model-viewer'
 import { Box, LoaderCircle, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react'
@@ -50,15 +50,17 @@ export function SportArDialog({ label, confidence, asset, returnFocusRef, onClos
 
   useEffect(() => { arReturnRef.current = onArReturn }, [onArReturn])
 
-  useEffect(() => {
+  // Open the native <dialog> before child useEffect hooks measure canvas sizes
+  // (critical when lazy-loaded 3D mini-games remount synchronously from cache).
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
     const previousFocus = returnFocusRef.current ?? document.activeElement
     const previousOverflow = document.body.style.overflow
-    dialog?.showModal()
+    if (dialog && !dialog.open) dialog.showModal()
     if (import.meta.env.DEV) console.info('[SportSnap AR] shared dialog mounted')
     document.body.style.overflow = 'hidden'
     return () => {
-      dialog?.close()
+      if (dialog?.open) dialog.close()
       document.body.style.overflow = previousOverflow
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
     }
