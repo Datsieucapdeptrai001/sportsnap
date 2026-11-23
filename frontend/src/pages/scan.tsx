@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { Camera, History, ImageUp, ScanLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, BookOpen, Camera, History, ImageUp, ScanLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PredictionCard } from '../components/prediction-card'
 import { CameraScanner, type CameraScannerHandle } from '../components/camera-scanner'
 import { CorrectSportDialog } from '../components/correct-sport-dialog'
 import { ModelCompareCard } from '../components/model-compare-card'
+import { QuickRulesCard } from '../components/quick-rules-card'
 import { SportTags } from '../components/sport-tags'
 import { SportViewer } from '../components/home/sport-viewer'
 import { UploadPanel } from '../components/home/upload-panel'
@@ -57,10 +58,20 @@ export function ScanPage({
   active = true,
   activeModelId = null,
   isDevMode = false,
+  requestedPreviewSport = null,
+  onOpenRuleDetail,
+  onOpenRuleDrawer,
+  onCompareRules,
+  onOpenRulesTab,
 }: {
   active?: boolean
   activeModelId?: string | null
   isDevMode?: boolean
+  requestedPreviewSport?: { label: string; nonce: number } | null
+  onOpenRuleDetail?: (sportKey: string) => void
+  onOpenRuleDrawer?: (sportKey: string) => void
+  onCompareRules?: (labelA: string, labelB: string) => void
+  onOpenRulesTab?: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const cameraRef = useRef<CameraScannerHandle>(null)
@@ -75,8 +86,14 @@ export function ScanPage({
   const [correctDialogOpen, setCorrectDialogOpen] = useState(false)
   const [availableClasses, setAvailableClasses] = useState<string[]>([])
   const [previewSport, setPreviewSport] = useState<string | null>(null)
+  const [appliedPreviewNonce, setAppliedPreviewNonce] = useState(0)
   const [history, setHistory] = useState<SessionHistoryEntry[]>([])
   const [state, setState] = useState<ScanState>({ status: 'idle' })
+
+  if (requestedPreviewSport && requestedPreviewSport.nonce !== appliedPreviewNonce) {
+    setAppliedPreviewNonce(requestedPreviewSport.nonce)
+    setPreviewSport(requestedPreviewSport.label)
+  }
 
   const stateRef = useRef<ScanState>(state)
   stateRef.current = state
@@ -329,9 +346,22 @@ export function ScanPage({
 
   return (
     <>
-      <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">Môn thể thao nào trong ảnh?</h1>
-        <p className="text-sm text-muted-foreground">Quét hoặc chọn ảnh, kết quả và mô hình 3D hiện ngay.</p>
+      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">Môn thể thao nào trong ảnh?</h1>
+          <p className="text-sm text-muted-foreground">Quét hoặc chọn ảnh — kết quả, mô hình 3D và luật thi đấu hiện ngay.</p>
+        </div>
+        {onOpenRulesTab && (
+          <button
+            type="button"
+            onClick={onOpenRulesTab}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-primary/30 bg-primary-soft px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            Cẩm nang 20 môn
+            <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        )}
       </header>
       <SportTags
         key={activeModelId ?? 'default'}
@@ -467,12 +497,19 @@ export function ScanPage({
           </p>
           <div className="space-y-5" aria-busy={state.status === 'loading'}>
             {previewSport && (
-              <SportViewer
-                key={`preview-${previewSport}`}
-                result={{ label: previewSport, is_uncertain: false }}
-                previewMode
-                onClosePreview={() => setPreviewSport(null)}
-              />
+              <>
+                <SportViewer
+                  key={`preview-${previewSport}`}
+                  result={{ label: previewSport, is_uncertain: false }}
+                  previewMode
+                  onClosePreview={() => setPreviewSport(null)}
+                />
+                <QuickRulesCard
+                  label={previewSport}
+                  collapsible={false}
+                  onOpenFullRule={onOpenRuleDetail}
+                />
+              </>
             )}
             {!previewSport && state.status === 'idle' && (
               <>
@@ -528,6 +565,7 @@ export function ScanPage({
                     onConfirmSport={(label) => void handleSelectSport(label)}
                     onOpenOtherSports={() => setCorrectDialogOpen(true)}
                     onRetryCapture={handleRetryCapture}
+                    onCompareRules={onCompareRules}
                   />
                 )}
                 <PredictionCard
@@ -539,6 +577,8 @@ export function ScanPage({
                   onOpenOtherSports={() => setCorrectDialogOpen(true)}
                   onOpenAr={state.source === 'camera' ? () => cameraRef.current?.openAr() : undefined}
                   onRetryCapture={handleRetryCapture}
+                  onOpenRuleDetail={onOpenRuleDetail}
+                  onOpenRuleDrawer={onOpenRuleDrawer}
                 />
                 <CorrectSportDialog
                   open={correctDialogOpen}

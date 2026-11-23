@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { Camera, Check, CircleCheck, Edit3, ImageUp, Lightbulb, TriangleAlert } from 'lucide-react'
+import { BookOpen, Camera, Check, CircleCheck, Edit3, ImageUp, Lightbulb, TriangleAlert } from 'lucide-react'
 import { Progress } from './ui/progress'
 import type { Prediction, ScanResult } from '../lib/api'
 import { resolvePredictionForAr, topSportSuggestions } from '../lib/ar'
 import { SportArButton } from './sport-ar-button'
 import { ExplainButton } from './explain-button'
 import { ConfidenceLanes } from './confidence-lanes'
+import { QuickRulesCard } from './quick-rules-card'
+import { getSportRule } from '../lib/sport-rules'
 import { sportNameVi } from '../lib/sport-names'
 import { cn } from '../lib/utils'
 
@@ -20,6 +22,8 @@ export function PredictionCard({
   onOpenOtherSports,
   onOpenAr,
   onRetryCapture,
+  onOpenRuleDetail,
+  onOpenRuleDrawer,
 }: {
   result: Prediction | ScanResult
   image?: Blob | null
@@ -28,6 +32,8 @@ export function PredictionCard({
   onOpenOtherSports?: () => void
   onOpenAr?: () => void
   onRetryCapture?: () => void
+  onOpenRuleDetail?: (sportKey: string) => void
+  onOpenRuleDrawer?: (sportKey: string) => void
 }) {
   const [explainOpen, setExplainOpen] = useState(false)
   const camera = 'agreement' in result
@@ -161,6 +167,15 @@ export function PredictionCard({
               <Edit3 size={14} aria-hidden="true" /> {needsConfirmation ? 'Chọn môn khác' : 'Sửa lại môn này'}
             </button>
           )}
+          {onOpenRuleDrawer && getSportRule(currentLabel) && (
+            <button
+              type="button"
+              onClick={() => onOpenRuleDrawer(currentLabel)}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary-soft px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+            >
+              <BookOpen size={14} aria-hidden="true" /> Luật nhanh
+            </button>
+          )}
           {needsConfirmation && onRetryCapture && (
             <button
               type="button"
@@ -240,6 +255,16 @@ export function PredictionCard({
           />
         </div>
       </div>
+
+      {!needsConfirmation && (
+        <QuickRulesCard
+          label={currentLabel}
+          embedded
+          collapsible
+          defaultExpanded
+          onOpenFullRule={onOpenRuleDetail}
+        />
+      )}
     </section>
   )
 }

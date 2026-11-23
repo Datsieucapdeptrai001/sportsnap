@@ -8,6 +8,7 @@ import { getSport3DMeta } from '../../lib/sports3d'
 import { splitSportLabel, sportNameVi } from '../../lib/sport-names'
 import { hasInteractiveGame } from '../../lib/interactive-ar/games'
 import { SportArButton } from '../sport-ar-button'
+import { UncertainRulesCompare } from '../quick-rules-card'
 import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
 
@@ -210,6 +211,7 @@ export function SportViewer({
   onConfirmSport,
   onOpenOtherSports,
   onRetryCapture,
+  onCompareRules,
   previewMode = false,
   onClosePreview,
 }: {
@@ -226,6 +228,7 @@ export function SportViewer({
   onConfirmSport?: (label: string) => void
   onOpenOtherSports?: () => void
   onRetryCapture?: () => void
+  onCompareRules?: (labelA: string, labelB: string) => void
   previewMode?: boolean
   onClosePreview?: () => void
 }) {
@@ -303,6 +306,12 @@ export function SportViewer({
             )
           })}
         </div>
+
+        <UncertainRulesCompare
+          suggestions={suggestions}
+          onConfirmSport={onConfirmSport}
+          onComparePair={onCompareRules}
+        />
 
         <div className="mt-4 flex flex-wrap gap-2">
           {onOpenOtherSports && (

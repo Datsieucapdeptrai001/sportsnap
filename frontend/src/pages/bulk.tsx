@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, ImageOff, Layers, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Download, ImageOff, Layers, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
@@ -10,6 +10,7 @@ import { ConfidenceLanes } from '../components/confidence-lanes'
 import { cn } from '../lib/utils'
 import { resolvePredictionForAr, topSportSuggestions } from '../lib/ar'
 import { sportNameVi } from '../lib/sport-names'
+import { getSportRule } from '../lib/sport-rules'
 import { cancelBulkJob, createBulkJob, downloadBulkJob, getBulkImageUrl, getBulkResults, getBulkThumbnailUrl, type BulkResultItem, type BulkResults, type BulkSort, type BulkState, type BulkStatus } from '../lib/api'
 import { BULK_PAGE_SIZE, bulkPagination, bulkResultsQuery, bulkStatusAfterRemoval, changeBulkFilters, initialBulkView, isBulkTerminal, moveBulkLightbox, pollBulkJob, toggleBulkLabel } from '../lib/bulk'
 
@@ -32,9 +33,10 @@ function UncertainBadge() {
   return <span className="inline-block rounded-full border border-warning-line bg-warning-surface px-2 py-0.5 text-[11px] font-medium text-warning">Không chắc chắn</span>
 }
 
-function BulkLightbox({ jobId, item, items, onChange, onClose }: {
+function BulkLightbox({ jobId, item, items, onChange, onClose, onOpenRuleDrawer }: {
   jobId: string; item: BulkResultItem; items: BulkResultItem[]
   onChange: (index: number | null) => void; onClose: () => void
+  onOpenRuleDrawer?: (label: string) => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [confirmation, setConfirmation] = useState<{ index: number; label: string } | null>(null)
@@ -112,12 +114,24 @@ function BulkLightbox({ jobId, item, items, onChange, onClose }: {
           )}
           <h3 className="pt-2 text-sm font-semibold">Ba dự đoán hàng đầu</h3>
           <ConfidenceLanes predictions={item.top3} uncertain={item.is_uncertain} />
-          <SportArButton
-            key={`${item.index}-${displayLabel}`}
-            label={displayLabel}
-            confidence={item.confidence ?? undefined}
-            isUncertain={resolved?.is_uncertain ?? item.is_uncertain}
-          />
+          <div className="grid gap-2.5 sm:grid-cols-2 sm:items-start">
+            <SportArButton
+              key={`${item.index}-${displayLabel}`}
+              label={displayLabel}
+              confidence={item.confidence ?? undefined}
+              isUncertain={resolved?.is_uncertain ?? item.is_uncertain}
+            />
+            {onOpenRuleDrawer && getSportRule(displayLabel) && (
+              <Button
+                variant="outline"
+                className="w-full border-primary/30 bg-primary-soft text-primary enabled:hover:bg-primary enabled:hover:text-primary-foreground"
+                onClick={() => onOpenRuleDrawer(displayLabel)}
+              >
+                <BookOpen size={17} aria-hidden="true" />
+                Xem luật môn {sportNameVi(displayLabel)}
+              </Button>
+            )}
+          </div>
         </>}
       </div>
     </dialog>
@@ -126,7 +140,13 @@ function BulkLightbox({ jobId, item, items, onChange, onClose }: {
 
 interface ResultsState { requestKey: string; queryKey: string; data: BulkResults | null; error: string }
 
-export function BulkPage({ active }: { active: boolean }) {
+export function BulkPage({
+  active,
+  onOpenRuleDrawer,
+}: {
+  active: boolean
+  onOpenRuleDrawer?: (label: string) => void
+}) {
   const inputRef = useRef<HTMLInputElement>(null)
   const requestRef = useRef<AbortController | null>(null)
   const resultsRequestRef = useRef<AbortController | null>(null)
@@ -391,7 +411,16 @@ export function BulkPage({ active }: { active: boolean }) {
           </>}
         </>}
       </Card>}
-      {active && jobId && selectedItem && !removed && <BulkLightbox jobId={jobId} item={selectedItem} items={items} onChange={setLightboxIndex} onClose={() => setLightboxIndex(null)} />}
+      {active && jobId && selectedItem && !removed && (
+        <BulkLightbox
+          jobId={jobId}
+          item={selectedItem}
+          items={items}
+          onChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+          onOpenRuleDrawer={onOpenRuleDrawer}
+        />
+      )}
     </>
   )
 }

@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ChartNoAxesCombined, Database, Layers, LogOut, Monitor, Moon, ScanLine, Sun, Wrench } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BookOpen, ChartNoAxesCombined, Database, Layers, LogOut, Monitor, Moon, ScanLine, Sun, Wrench } from 'lucide-react'
 import { Toaster, toast } from 'sonner'
 import { BrandMark } from './components/brand-mark'
 import { ModelSelector } from './components/model-selector'
 import { SportCanvasBackground } from './components/sport-canvas-background'
+import { SportRuleDrawer } from './components/sport-rule-drawer'
 import { getModels, selectModel, isDevAuthenticated, setDevToken, type ModelInfo } from './lib/api'
 import { cn } from './lib/utils'
 import { ScanPage } from './pages/scan'
+import { RulesPage, type RulesNavigationTarget } from './pages/rules'
 import { BulkPage } from './pages/bulk'
 import { InsightsPage } from './pages/insights'
 import { LibraryPage } from './pages/library'
 
 const tabs = [
-  { id: 'scan', label: 'Quét', icon: ScanLine },
-  { id: 'library', label: 'Thư viện', icon: Database },
-  { id: 'bulk', label: 'Phân loại hàng loạt', icon: Layers },
-  { id: 'insights', label: 'Phân tích', icon: ChartNoAxesCombined },
+  { id: 'scan', label: 'Quét', mobileLabel: 'Quét', icon: ScanLine },
+  { id: 'rules', label: 'Luật môn', mobileLabel: 'Luật môn', icon: BookOpen },
+  { id: 'library', label: 'Thư viện', mobileLabel: 'Thư viện', icon: Database },
+  { id: 'bulk', label: 'Phân loại hàng loạt', mobileLabel: 'Hàng loạt', icon: Layers },
+  { id: 'insights', label: 'Phân tích', mobileLabel: 'Phân tích', icon: ChartNoAxesCombined },
 ] as const
 
 type ThemeMode = 'system' | 'light' | 'dark'
@@ -45,6 +48,35 @@ function App() {
   const [switchingModel, setSwitchingModel] = useState(false)
   const [modelsError, setModelsError] = useState('')
   const [modelsAttempt, setModelsAttempt] = useState(0)
+  const [ruleDrawerSport, setRuleDrawerSport] = useState<string | null>(null)
+  const [rulesTarget, setRulesTarget] = useState<RulesNavigationTarget | null>(null)
+  const [scanPreviewRequest, setScanPreviewRequest] = useState<{ label: string; nonce: number } | null>(null)
+  const navSequence = useRef(0)
+
+  const openRulesBrowse = useCallback(() => {
+    setRuleDrawerSport(null)
+    setRulesTarget({ mode: 'browse', nonce: ++navSequence.current })
+    setActiveTab('rules')
+  }, [])
+
+  const openRuleDetail = useCallback((sportKey: string) => {
+    setRuleDrawerSport(null)
+    setRulesTarget({ mode: 'detail', sportKey, nonce: ++navSequence.current })
+    setActiveTab('rules')
+  }, [])
+
+  const openCompareRules = useCallback((sportA: string, sportB: string) => {
+    setRuleDrawerSport(null)
+    setRulesTarget({ mode: 'compare', sportA, sportB, nonce: ++navSequence.current })
+    setActiveTab('rules')
+  }, [])
+
+  const jumpToScan3d = useCallback((sportKey: string) => {
+    setRuleDrawerSport(null)
+    setScanPreviewRequest({ label: sportKey, nonce: ++navSequence.current })
+    setActiveTab('scan')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -199,22 +231,29 @@ function App() {
         )}
 
         <nav aria-label="Điều hướng chính" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:static md:mt-8 md:flex-col md:gap-1 md:border-0 md:pb-0">
-          {tabs.map(({ id, label, icon: Icon }) => {
+          {tabs.map(({ id, label, mobileLabel, icon: Icon }) => {
             const current = activeTab === id
             return (
               <button
                 key={id}
                 type="button"
                 aria-current={current ? 'page' : undefined}
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  if (id === 'rules' && activeTab === 'rules') {
+                    openRulesBrowse()
+                  } else {
+                    setActiveTab(id)
+                  }
+                }}
                 className={cn(
-                  'relative flex min-h-16 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium transition-colors duration-150 md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-3 md:text-sm',
+                  'relative flex min-h-16 flex-1 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition-colors duration-150 md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-xl md:px-3 md:text-sm',
                   current ? 'text-primary md:bg-primary-soft' : 'text-muted-foreground hover:text-foreground md:hover:bg-muted',
                 )}
               >
                 <span aria-hidden="true" className={cn('absolute inset-x-5 top-0 h-[3px] rounded-b-full bg-primary md:inset-x-auto md:inset-y-2 md:left-0 md:h-auto md:w-[3px] md:rounded-r-full md:rounded-bl-none', !current && 'hidden')} />
                 <Icon size={20} aria-hidden="true" />
-                {label}
+                <span className="md:hidden">{mobileLabel}</span>
+                <span className="hidden md:inline">{label}</span>
               </button>
             )
           })}
@@ -237,7 +276,7 @@ function App() {
           </p>
         </div>
       </aside>
-      <main id="main-content" className={cn('relative mx-auto px-4', activeTab === 'scan' || activeTab === 'library' || activeTab === 'insights' ? 'max-w-6xl' : 'max-w-3xl', 'pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-8 md:py-12')}>
+      <main id="main-content" className={cn('relative mx-auto px-4', activeTab === 'scan' || activeTab === 'rules' || activeTab === 'library' || activeTab === 'insights' ? 'max-w-6xl' : 'max-w-3xl', 'pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-8 md:py-12')}>
         {isDevMode && (activeTab === 'scan' || activeTab === 'bulk') && (
           <ModelSelector
             models={models}
@@ -250,16 +289,33 @@ function App() {
           />
         )}
         <div hidden={activeTab !== 'scan'}>
-          <ScanPage active={activeTab === 'scan'} activeModelId={isDevMode ? activeModelId : null} isDevMode={isDevMode} />
+          <ScanPage
+            active={activeTab === 'scan'}
+            activeModelId={isDevMode ? activeModelId : null}
+            isDevMode={isDevMode}
+            requestedPreviewSport={scanPreviewRequest}
+            onOpenRuleDetail={openRuleDetail}
+            onOpenRuleDrawer={setRuleDrawerSport}
+            onCompareRules={openCompareRules}
+            onOpenRulesTab={openRulesBrowse}
+          />
+        </div>
+        <div hidden={activeTab !== 'rules'}>
+          <RulesPage navigationTarget={rulesTarget} onJumpTo3d={jumpToScan3d} />
         </div>
         <div hidden={activeTab !== 'library'}>
-          <LibraryPage active={activeTab === 'library'} />
+          <LibraryPage active={activeTab === 'library'} onOpenRuleDrawer={setRuleDrawerSport} />
         </div>
         <div hidden={activeTab !== 'bulk'}>
-          <BulkPage active={activeTab === 'bulk'} />
+          <BulkPage active={activeTab === 'bulk'} onOpenRuleDrawer={setRuleDrawerSport} />
         </div>
         {activeTab === 'insights' && <InsightsPage />}
       </main>
+      <SportRuleDrawer
+        sportLabel={ruleDrawerSport}
+        onClose={() => setRuleDrawerSport(null)}
+        onOpenFullRule={openRuleDetail}
+      />
       <Toaster position="top-center" richColors theme={theme} closeButton toastOptions={{ className: 'font-sans' }} />
     </div>
   )

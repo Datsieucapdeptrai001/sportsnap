@@ -47,7 +47,7 @@ export function SportTags({
         {onSelect && state.status === 'ready' && state.classes.length > 0 && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Box size={12} className="text-primary" aria-hidden="true" />
-            Bấm vào môn bất kỳ để xem thử 3D &amp; chơi AR
+            Bấm vào môn bất kỳ để xem thử 3D, chơi AR &amp; luật nhanh
           </p>
         )}
       </div>

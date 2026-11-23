@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
+  BookOpen,
   Box,
   CheckCircle2,
   CopyCheck,
@@ -23,6 +24,7 @@ import { Progress } from '../components/ui/progress'
 import { SportArDialog } from '../components/sport-ar-button'
 import { getArAvailability } from '../lib/ar'
 import { sportNameVi } from '../lib/sport-names'
+import { getSportRule } from '../lib/sport-rules'
 import { sports3d } from '../lib/sports3d'
 import {
   decideLibraryDedupGroup,
@@ -76,7 +78,13 @@ const EXAMPLE_QUERIES = [
   'basketball dunk',
 ]
 
-export function LibraryPage({ active }: { active: boolean }) {
+export function LibraryPage({
+  active,
+  onOpenRuleDrawer,
+}: {
+  active: boolean
+  onOpenRuleDrawer?: (label: string) => void
+}) {
   const [subTab, setSubTab] = useState<'search' | 'dedup' | 'mlops'>('search')
   const [stats, setStats] = useState<LibraryStats | null>(null)
   const [folder, setFolder] = useState('datasets/anh-ngoai')
@@ -442,10 +450,10 @@ export function LibraryPage({ active }: { active: boolean }) {
                         {pct.format(item.calibrated_prob ?? item.top1_prob)}
                       </span>
                     </div>
-                    <div className="flex gap-1.5 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <Button
                         variant="outline"
-                        className="min-h-9 flex-1 py-1 text-xs"
+                        className="min-h-9 min-w-0 flex-1 px-2.5 py-1 text-xs"
                         onClick={() => {
                           setSearching(true)
                           void searchSimilarById(item.image_id)
@@ -457,18 +465,31 @@ export function LibraryPage({ active }: { active: boolean }) {
                             .finally(() => setSearching(false))
                         }}
                       >
-                        <Sparkles size={13} aria-hidden="true" />Tìm ảnh giống
+                        <Sparkles size={13} className="shrink-0" aria-hidden="true" />
+                        <span className="truncate">Ảnh giống</span>
                       </Button>
                       <Button
                         variant="outline"
-                        className="min-h-9 px-2.5 py-1 text-xs text-primary hover:bg-primary/10"
+                        className="min-h-9 shrink-0 px-2 py-1 text-xs text-primary hover:bg-primary/10"
                         title="Xem mô hình 3D & trải nghiệm AR"
                         aria-label={`Xem mô hình 3D AR cho môn ${sportNameVi(item.label)}`}
                         onClick={() => setArSport(item.label)}
                       >
                         <Box size={14} aria-hidden="true" />
-                        <span className="hidden sm:inline">3D &amp; AR</span>
+                        <span className="hidden sm:inline">3D</span>
                       </Button>
+                      {onOpenRuleDrawer && getSportRule(item.label) && (
+                        <Button
+                          variant="outline"
+                          className="min-h-9 shrink-0 px-2 py-1 text-xs text-primary hover:bg-primary-soft"
+                          title={`Xem luật nhanh môn ${sportNameVi(item.label)}`}
+                          aria-label={`Xem luật môn ${sportNameVi(item.label)}`}
+                          onClick={() => onOpenRuleDrawer(item.label)}
+                        >
+                          <BookOpen size={14} aria-hidden="true" />
+                          <span className="hidden xl:inline">Luật</span>
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </Card>
@@ -739,6 +760,17 @@ export function LibraryPage({ active }: { active: boolean }) {
                         >
                           <Box size={14} aria-hidden="true" />
                         </Button>
+                        {onOpenRuleDrawer && getSportRule(item.label) && (
+                          <Button
+                            variant="outline"
+                            title={`Xem luật môn ${sportNameVi(item.label)}`}
+                            aria-label={`Xem luật môn ${sportNameVi(item.label)}`}
+                            className="min-h-9 shrink-0 px-2.5 py-1 text-xs text-primary hover:bg-primary-soft"
+                            onClick={() => onOpenRuleDrawer(item.label)}
+                          >
+                            <BookOpen size={14} aria-hidden="true" />
+                          </Button>
+                        )}
                         <Button
                           variant={item.label_source === 'human' ? 'default' : 'outline'}
                           title="Xác nhận nhãn hiện tại"
