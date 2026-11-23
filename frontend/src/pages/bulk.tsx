@@ -8,6 +8,7 @@ import { Skeleton } from '../components/ui/skeleton'
 import { SportArButton } from '../components/sport-ar-button'
 import { ConfidenceLanes } from '../components/confidence-lanes'
 import { cn } from '../lib/utils'
+import { resolvePredictionForAr, topSportSuggestions } from '../lib/ar'
 import { sportNameVi } from '../lib/sport-names'
 import { cancelBulkJob, createBulkJob, downloadBulkJob, getBulkImageUrl, getBulkResults, getBulkThumbnailUrl, type BulkResultItem, type BulkResults, type BulkSort, type BulkState, type BulkStatus } from '../lib/api'
 import { BULK_PAGE_SIZE, bulkPagination, bulkResultsQuery, bulkStatusAfterRemoval, changeBulkFilters, initialBulkView, isBulkTerminal, moveBulkLightbox, pollBulkJob, toggleBulkLabel } from '../lib/bulk'
@@ -36,6 +37,7 @@ function BulkLightbox({ jobId, item, items, onChange, onClose }: {
   onChange: (index: number | null) => void; onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const [confirmation, setConfirmation] = useState<{ index: number; label: string } | null>(null)
   useEffect(() => {
     const dialog = dialogRef.current
     dialog?.showModal()
@@ -44,6 +46,14 @@ function BulkLightbox({ jobId, item, items, onChange, onClose }: {
   function close() { dialogRef.current?.close(); onClose() }
   function move(direction: -1 | 1) { onChange(moveBulkLightbox(items, item.index, direction)) }
   const position = items.findIndex((entry) => entry.index === item.index)
+  const confirmedLabel = confirmation?.index === item.index ? confirmation.label : null
+  const resolved = item.label
+    ? resolvePredictionForAr({ label: item.label, is_uncertain: item.is_uncertain }, confirmedLabel)
+    : null
+  const suggestions = item.label
+    ? topSportSuggestions({ label: item.label, confidence: item.confidence ?? 0, top3: item.top3 })
+    : []
+  const displayLabel = resolved?.label ?? item.label ?? ''
   return (
     <dialog ref={dialogRef} aria-label={`Xem ảnh ${item.filename}`} className="fixed inset-0 m-auto max-h-[95svh] w-[calc(100%_-_1rem)] max-w-3xl overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-2xl backdrop:bg-black/75 sm:p-6"
       onCancel={(event) => { event.preventDefault(); close() }}
@@ -61,13 +71,53 @@ function BulkLightbox({ jobId, item, items, onChange, onClose }: {
       <div className="mt-4 space-y-3">
         {item.error ? <p className="text-sm text-destructive">{fileErrors[item.error] ?? 'Không đọc được tệp'}</p> : <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <p className="text-2xl font-bold tracking-tight capitalize">{item.label ? `${sportNameVi(item.label)} (${item.label})` : ''}</p>
-            <p className={cn('text-xl font-semibold tabular-nums', item.is_uncertain ? 'text-warning' : 'text-primary')}>{percent.format(item.confidence ?? 0)}</p>
+            <p className="text-2xl font-bold tracking-tight">{displayLabel ? `${sportNameVi(displayLabel)} (${displayLabel})` : ''}</p>
+            <p className={cn('text-xl font-semibold tabular-nums', item.is_uncertain && !resolved?.confirmedByUser ? 'text-warning' : 'text-primary')}>{percent.format(item.confidence ?? 0)}</p>
           </div>
-          {item.is_uncertain && <p><UncertainBadge /></p>}
+          {item.is_uncertain && !resolved?.confirmedByUser && <p><UncertainBadge /></p>}
+          {resolved?.confirmedByUser && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-block rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">
+                Đã xác nhận xem 3D &amp; AR: {sportNameVi(displayLabel)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setConfirmation(null)}
+                className="text-muted-foreground underline hover:text-foreground"
+              >
+                Chọn lại
+              </button>
+            </div>
+          )}
+          {resolved?.needsConfirmation && suggestions.length > 0 && (
+            <div className="rounded-xl border border-warning-line/70 bg-warning-surface/40 p-3 space-y-2">
+              <p className="text-xs font-medium text-warning">
+                Chưa chắc chắn — chọn 1 trong 3 gợi ý để mở mô hình 3D &amp; AR của môn đó (không đổi tệp ZIP):
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((alt, index) => (
+                  <button
+                    key={alt.label}
+                    type="button"
+                    onClick={() => setConfirmation({ index: item.index, label: alt.label })}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-warning-line/70 bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:bg-primary/10"
+                  >
+                    <span className="font-bold text-warning tabular-nums">{index + 1}.</span>
+                    <span>{sportNameVi(alt.label)}</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">{percent.format(alt.confidence)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <h3 className="pt-2 text-sm font-semibold">Ba dự đoán hàng đầu</h3>
           <ConfidenceLanes predictions={item.top3} uncertain={item.is_uncertain} />
-          <SportArButton key={item.index} label={item.label ?? ''} confidence={item.confidence ?? undefined} isUncertain={item.is_uncertain} />
+          <SportArButton
+            key={`${item.index}-${displayLabel}`}
+            label={displayLabel}
+            confidence={item.confidence ?? undefined}
+            isUncertain={resolved?.is_uncertain ?? item.is_uncertain}
+          />
         </>}
       </div>
     </dialog>

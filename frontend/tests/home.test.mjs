@@ -11,9 +11,11 @@ test('certain mapped result uses its own model and allows AR', () => {
     { src: '/models/golf.glb', isFallback: false, arAllowed: true, reason: 'mapped' })
 })
 
-test('any result shows its top-1 sport model with AR, whatever the confidence', () => {
-  assert.deepEqual(pickSportModel({ label: 'golf', is_uncertain: true }, assets),
-    { src: '/models/golf.glb', isFallback: false, arAllowed: true, reason: 'mapped' })
+test('uncertain results block the predicted model and AR until confirmed; certain results load their model', () => {
+  assert.deepEqual(pickSportModel({ label: 'field hockey', is_uncertain: true }, assets),
+    { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' })
+  assert.equal(pickSportModel({ label: 'soccer', is_uncertain: false }, assets).src, '/models/soccer.glb')
+  assert.equal(pickSportModel({ label: 'soccer', is_uncertain: false }, assets).arAllowed, true)
   assert.equal(pickSportModel({ label: 'curling', is_uncertain: false }, assets).src, '/models/curling.glb')
   assert.equal(pickSportModel({ label: 'broken', is_uncertain: false }, assets).src, '/models/broken.glb')
   assert.equal(pickSportModel({ label: 'toString', is_uncertain: false }, assets).src, '/models/tostring.glb')

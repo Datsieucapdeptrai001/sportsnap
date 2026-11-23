@@ -12,7 +12,10 @@ import { sports3d } from '../lib/sports3d'
 import { CameraArOverlay } from './camera-ar-overlay'
 import { SportArDialog } from './sport-ar-button'
 
-export interface CameraScannerHandle { openAr: () => void }
+export interface CameraScannerHandle {
+  openAr: () => void
+  rescan: () => void
+}
 
 type CameraState =
   | { status: 'starting' | 'ready' | 'sending' | 'ar-paused' }
@@ -35,15 +38,22 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
   const arHandoffRef = useRef<ReturnType<typeof createCameraArHandoff> | null>(null)
   const returnFocusRef = useRef<HTMLButtonElement>(null)
   const nativeArRef = useRef(false)
+  const scanFnRef = useRef<() => Promise<void>>(async () => {})
   const [arPhase, setArPhase] = useState<CameraArPhase>('camera')
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<CameraState>({ status: 'starting' })
   const [scanError, setScanError] = useState<string | null>(null)
   const [overlay, setOverlay] = useState<ReturnType<typeof getCropOverlay>>(null)
 
-  useImperativeHandle(ref, () => ({ openAr: () => {
-    if (result && getArAvailability(result.label, result.is_uncertain, sports3d).enabled) arHandoffRef.current?.begin()
-  } }), [result])
+  useImperativeHandle(ref, () => ({
+    openAr: () => {
+      if (result && getArAvailability(result.label, result.is_uncertain, sports3d).enabled) arHandoffRef.current?.begin()
+    },
+    rescan: () => {
+      setScanError(null)
+      void scanFnRef.current()
+    },
+  }), [result])
 
   useEffect(() => {
     const video = videoRef.current
@@ -237,6 +247,9 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
       busyRef.current = false
     }
   }
+  useEffect(() => {
+    scanFnRef.current = scan
+  })
 
   const scanning = state.status === 'capturing' || state.status === 'sending'
   const arAsset = getCameraOverlayAsset(result, autoOverlay && arPhase === 'camera' && state.status === 'ready' && !scanning, sports3d)

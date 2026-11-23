@@ -78,7 +78,7 @@ export const SPORT_MODEL_ASSETS: Readonly<Record<string, ArAsset>> = Object.from
   Object.entries(SPORT_MODEL_FILES).map(([label, glb]) => [label, { glb }]),
 )
 
-export type SportModelReason = 'idle' | 'mapped'
+export type SportModelReason = 'idle' | 'uncertain' | 'mapped'
 
 export interface SportModel {
   src: string
@@ -87,11 +87,12 @@ export interface SportModel {
   reason: SportModelReason
 }
 
-/** Any prediction shows its top-1 sport model, whatever the confidence. */
+/** Show a sport's 3D model and allow AR only when the result is certain or confirmed. */
 export function pickSportModel(
-  result: { label: string } | null,
+  result: { label: string; is_uncertain?: boolean } | null,
   assets: Readonly<Partial<Record<string, ArAsset>>> = SPORT_MODEL_ASSETS,
 ): SportModel {
   if (!result) return { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'idle' }
+  if (result.is_uncertain) return { src: TROPHY_MODEL_SRC, isFallback: true, arAllowed: false, reason: 'uncertain' }
   return { src: sportModelAsset(result.label, assets).glb, isFallback: false, arAllowed: true, reason: 'mapped' }
 }

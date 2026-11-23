@@ -3,6 +3,7 @@ import { Camera, History, ImageUp, ScanLine, ShieldCheck, TriangleAlert, X } fro
 import { toast } from 'sonner'
 import { PredictionCard } from '../components/prediction-card'
 import { CameraScanner, type CameraScannerHandle } from '../components/camera-scanner'
+import { CorrectSportDialog } from '../components/correct-sport-dialog'
 import { ModelCompareCard } from '../components/model-compare-card'
 import { SportTags } from '../components/sport-tags'
 import { SportViewer } from '../components/home/sport-viewer'
@@ -11,11 +12,27 @@ import { isAcceptedImage, type SamplePhoto } from '../lib/samples'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
 import { Skeleton } from '../components/ui/skeleton'
-import { getClasses, predictImage, type Prediction, type ScanResult } from '../lib/api'
+import { getClasses, predictImage, submitCorrection, undoCorrection, type Prediction, type ScanResult } from '../lib/api'
 import { warnAboutUnmappedClasses } from '../lib/sports3d'
 import { sportNameVi } from '../lib/sport-names'
-import { readAutoOpenArPreference, saveAutoOpenArPreference } from '../lib/ar'
+import { readAutoOpenArPreference, resolvePredictionForAr, saveAutoOpenArPreference } from '../lib/ar'
 import { cn } from '../lib/utils'
+
+async function computeSha1(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  const hashBuffer = await crypto.subtle.digest('SHA-1', buffer)
+  const hashArray = Array.from(new Uint8Array(hashBuffer))
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}
 
 type ScanState =
   | { status: 'idle' }
@@ -31,6 +48,7 @@ interface SessionHistoryEntry {
   thumbUrl: string | null
   ownedThumb: boolean
   timeText: string
+  confirmedLabel: string | null
 }
 
 const pctFmt = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 0 })
@@ -53,11 +71,15 @@ export function ScanPage({
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<{ url: string; owned: boolean; sampleId: string | null } | null>(null)
   const [mode, setMode] = useState<'camera' | 'gallery'>('camera')
-  const [overrideLabel, setOverrideLabel] = useState<string | null>(null)
+  const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null)
+  const [correctDialogOpen, setCorrectDialogOpen] = useState(false)
+  const [availableClasses, setAvailableClasses] = useState<string[]>([])
   const [previewSport, setPreviewSport] = useState<string | null>(null)
   const [history, setHistory] = useState<SessionHistoryEntry[]>([])
   const [state, setState] = useState<ScanState>({ status: 'idle' })
 
+  const stateRef = useRef<ScanState>(state)
+  stateRef.current = state
   const historyRef = useRef<SessionHistoryEntry[]>([])
   historyRef.current = history
 
@@ -70,11 +92,18 @@ export function ScanPage({
   useEffect(() => () => { if (preview?.owned) URL.revokeObjectURL(preview.url) }, [preview])
 
   useEffect(() => {
-    if (!import.meta.env.DEV) return
     const controller = new AbortController()
-    getClasses(controller.signal).then(warnAboutUnmappedClasses).catch(() => {
-      if (!controller.signal.aborted) console.warn('Could not validate 3D mapping against /api/classes.')
-    })
+    getClasses(controller.signal)
+      .then((classes) => {
+        if (controller.signal.aborted) return
+        setAvailableClasses(classes)
+        warnAboutUnmappedClasses(classes)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && import.meta.env.DEV) {
+          console.warn('Could not validate 3D mapping against /api/classes.')
+        }
+      })
     return () => controller.abort()
   }, [activeModelId])
 
@@ -97,13 +126,93 @@ export function ScanPage({
     const ownedThumb = !sampleUrl && Boolean(thumbUrl)
     const timeText = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     setHistory((prev) => {
-      const next: SessionHistoryEntry[] = [{ id, result, image, source, thumbUrl, ownedThumb, timeText }, ...prev]
+      const next: SessionHistoryEntry[] = [
+        { id, result, image, source, thumbUrl, ownedThumb, timeText, confirmedLabel: null },
+        ...prev,
+      ]
       const dropped = next.slice(6)
       for (const item of dropped) {
         if (item.ownedThumb && item.thumbUrl) URL.revokeObjectURL(item.thumbUrl)
       }
       return next.slice(0, 6)
     })
+  }
+
+  function updateHistoryConfirmation(resultId: number, label: string | null) {
+    setHistory((prev) => prev.map((entry) => (
+      entry.id === resultId ? { ...entry, confirmedLabel: label } : entry
+    )))
+  }
+
+  async function handleSelectSport(newLabel: string) {
+    if (state.status !== 'success') return
+    const { result, image, resultId } = state
+    const prevConfirmed = confirmedLabel
+    const prevEffectiveLabel = prevConfirmed ?? result.label
+
+    setPreviewSport(null)
+    setConfirmedLabel(newLabel)
+    updateHistoryConfirmation(resultId, newLabel)
+
+    if (newLabel === result.label) {
+      toast.success(`Đã xác nhận môn ${sportNameVi(newLabel)}!`)
+      return
+    }
+
+    let sha1 = `scan-${Date.now()}`
+    let b64: string | undefined
+    if (image) {
+      try {
+        sha1 = await computeSha1(image)
+        b64 = await blobToBase64(image)
+      } catch {
+        // Fallback sha1 when crypto/FileReader is unavailable
+      }
+    }
+
+    try {
+      const record = await submitCorrection({
+        image_sha1: sha1,
+        image_base64: b64,
+        previous_label: prevEffectiveLabel,
+        predicted_label: result.label,
+        corrected_label: newLabel,
+        confidence: result.confidence,
+      })
+
+      toast.success(`Đã chọn môn ${sportNameVi(newLabel)}`, {
+        action: {
+          label: 'Hoàn tác',
+          onClick: async () => {
+            try {
+              await undoCorrection({ correction_id: record.id })
+              if (stateRef.current.status === 'success' && stateRef.current.resultId === resultId) {
+                setConfirmedLabel(prevConfirmed)
+              }
+              updateHistoryConfirmation(resultId, prevConfirmed)
+              toast.info(
+                prevConfirmed
+                  ? `Đã hoàn tác về ${sportNameVi(prevConfirmed)}.`
+                  : 'Đã hoàn tác lựa chọn môn.',
+              )
+            } catch {
+              toast.error('Không thể hoàn tác.')
+            }
+          },
+        },
+      })
+    } catch {
+      toast.success(`Đã chọn môn ${sportNameVi(newLabel)} để mở 3D & AR.`)
+    }
+  }
+
+  function handleRetryCapture() {
+    if (state.status === 'success' && state.source === 'camera') {
+      setConfirmedLabel(null)
+      cameraRef.current?.rescan()
+      return
+    }
+    inputRef.current?.click()
   }
 
   // Allow pasting an image directly from clipboard (Ctrl+V) on the Scan page.
@@ -133,7 +242,8 @@ export function ScanPage({
     const controller = new AbortController()
     requestRef.current = controller
     setPreviewSport(null)
-    setOverrideLabel(null)
+    setConfirmedLabel(null)
+    setCorrectDialogOpen(false)
     setState({ status: 'loading' })
     try {
       const result = await predictImage(selected, controller.signal, activeModelId)
@@ -183,7 +293,8 @@ export function ScanPage({
     requestRef.current?.abort()
     setFile(null)
     setPreview(null)
-    setOverrideLabel(null)
+    setConfirmedLabel(null)
+    setCorrectDialogOpen(false)
     setState({ status: 'idle' })
   }
 
@@ -198,7 +309,8 @@ export function ScanPage({
 
   function restoreHistoryEntry(entry: SessionHistoryEntry) {
     setPreviewSport(null)
-    setOverrideLabel(null)
+    setConfirmedLabel(entry.confirmedLabel)
+    setCorrectDialogOpen(false)
     if (entry.thumbUrl && entry.source === 'image') {
       setMode('gallery')
       setPreview({ url: entry.thumbUrl, owned: false, sampleId: null })
@@ -207,6 +319,13 @@ export function ScanPage({
   }
 
   const activeResultId = state.status === 'success' ? state.resultId : null
+  const resolvedResult = state.status === 'success'
+    ? resolvePredictionForAr(state.result, confirmedLabel)
+    : null
+  const effectiveCameraResult =
+    state.status === 'success' && state.source === 'camera' && 'agreement' in state.result && resolvedResult
+      ? { ...state.result, label: resolvedResult.label, is_uncertain: resolvedResult.is_uncertain }
+      : null
 
   return (
     <>
@@ -256,7 +375,9 @@ export function ScanPage({
                     <img src={item.thumbUrl} alt="" className="size-9 rounded-lg object-cover" />
                   )}
                   <div className="min-w-0">
-                    <p className="max-w-28 truncate text-xs font-semibold">{sportNameVi(item.result.label)}</p>
+                    <p className="max-w-28 truncate text-xs font-semibold">
+                      {sportNameVi(item.confirmedLabel ?? item.result.label)}
+                    </p>
                     <p className="text-[11px] text-muted-foreground tabular-nums">
                       {pctFmt.format(item.result.confidence)} · {item.timeText}
                     </p>
@@ -290,11 +411,16 @@ export function ScanPage({
           />
           {mode === 'camera' ? (
             active && <CameraScanner ref={cameraRef} autoOverlay={autoOpenAr}
-              result={state.status === 'success' && state.source === 'camera' && 'agreement' in state.result ? state.result : null}
-              onReset={() => setState({ status: 'idle' })}
+              result={effectiveCameraResult}
+              onReset={() => {
+                setConfirmedLabel(null)
+                setCorrectDialogOpen(false)
+                setState({ status: 'idle' })
+              }}
               onResult={(result, image) => {
                 setPreviewSport(null)
-                setOverrideLabel(null)
+                setConfirmedLabel(null)
+                setCorrectDialogOpen(false)
                 const resultId = ++resultSequence.current
                 setState({ status: 'success', result, image, source: 'camera', resultId })
                 pushSessionHistory(resultId, result, image, 'camera', null)
@@ -331,7 +457,13 @@ export function ScanPage({
         </Card>
         <div className="min-w-0">
           <p role="status" aria-live="polite" className="sr-only">
-            {state.status === 'loading' ? 'Đang nhận diện ảnh. Vui lòng đợi.' : state.status === 'success' ? `Đã có kết quả: ${sportNameVi(state.result.label)}. ${state.result.is_uncertain ? 'Không chắc chắn.' : ''}` : ''}
+            {state.status === 'loading'
+              ? 'Đang nhận diện ảnh. Vui lòng đợi.'
+              : state.status === 'success' && resolvedResult
+                ? resolvedResult.confirmedByUser
+                  ? `Đã xác nhận môn: ${sportNameVi(resolvedResult.label)}.`
+                  : `Đã có kết quả: ${sportNameVi(resolvedResult.label)}. ${resolvedResult.is_uncertain ? 'Chưa chắc chắn, vui lòng xác nhận môn trước khi mở AR.' : ''}`
+                : ''}
           </p>
           <div className="space-y-5" aria-busy={state.status === 'loading'}>
             {previewSport && (
@@ -380,21 +512,40 @@ export function ScanPage({
                 {file && <Button className="mt-5" variant="outline" onClick={() => void recognize(file)}>Thử lại</Button>}
               </Card>
             )}
-            {state.status === 'success' && (
+            {state.status === 'success' && resolvedResult && (
               <>
                 {!previewSport && (
                   <SportViewer
-                    key={`${state.resultId}-${overrideLabel || state.result.label}`}
-                    result={overrideLabel ? { ...state.result, label: overrideLabel } : state.result}
+                    key={`${state.resultId}-${resolvedResult.label}-${resolvedResult.is_uncertain ? 'uncertain' : 'confirmed'}`}
+                    result={{
+                      ...state.result,
+                      label: resolvedResult.label,
+                      is_uncertain: resolvedResult.is_uncertain,
+                    }}
+                    confirmedByUser={resolvedResult.confirmedByUser}
+                    source={state.source}
                     onOpenAr={state.source === 'camera' ? () => cameraRef.current?.openAr() : undefined}
+                    onConfirmSport={(label) => void handleSelectSport(label)}
+                    onOpenOtherSports={() => setCorrectDialogOpen(true)}
+                    onRetryCapture={handleRetryCapture}
                   />
                 )}
                 <PredictionCard
                   key={`card-${state.resultId}`}
                   result={state.result}
                   image={state.image}
+                  confirmedLabel={confirmedLabel}
+                  onSelectSport={(label) => void handleSelectSport(label)}
+                  onOpenOtherSports={() => setCorrectDialogOpen(true)}
                   onOpenAr={state.source === 'camera' ? () => cameraRef.current?.openAr() : undefined}
-                  onLabelChange={(newLabel) => setOverrideLabel(newLabel)}
+                  onRetryCapture={handleRetryCapture}
+                />
+                <CorrectSportDialog
+                  open={correctDialogOpen}
+                  onOpenChange={setCorrectDialogOpen}
+                  currentLabel={resolvedResult.label}
+                  classes={availableClasses}
+                  onSelect={(newLabel) => void handleSelectSport(newLabel)}
                 />
               </>
             )}

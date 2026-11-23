@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ModelViewerElement } from '@google/model-viewer'
-import { Box, Gamepad2, LoaderCircle, Pause, Play, RotateCcw, Smartphone, Sun, X } from 'lucide-react'
-import { AR_VIEWER_ATTRIBUTES } from '../../lib/ar'
+import { Box, Camera, CheckCircle2, ChevronRight, Edit3, Gamepad2, ImageUp, LoaderCircle, Pause, Play, RotateCcw, Smartphone, Sun, TriangleAlert, X } from 'lucide-react'
+import { AR_VIEWER_ATTRIBUTES, topSportSuggestions, type SportSuggestion } from '../../lib/ar'
 import { loadViewer } from '../../lib/model-viewer'
 import { nextFallbackSrc, pickSportModel, type SportModel } from '../../lib/sport-models'
 import { getSport3DMeta } from '../../lib/sports3d'
-import { splitSportLabel } from '../../lib/sport-names'
+import { splitSportLabel, sportNameVi } from '../../lib/sport-names'
 import { hasInteractiveGame } from '../../lib/interactive-ar/games'
 import { SportArButton } from '../sport-ar-button'
+import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
 
 type Library = 'loading' | 'ready' | 'error'
@@ -190,7 +191,7 @@ function ModelStage({
           <Smartphone size={18} aria-hidden="true" />Xem trong không gian thực (AR)
         </button>
         {showInteractiveButton && label && hasInteractiveGame(label) && (
-          <SportArButton label={label} isUncertain={false} />
+          <SportArButton label={label} isUncertain={false} onOpen={onOpenAr} />
         )}
       </div>
       {(arNote || note) && <p role="status" className="mt-3 text-sm leading-relaxed text-muted-foreground">{arNote || note}</p>}
@@ -199,29 +200,129 @@ function ModelStage({
 }
 
 const confidenceFormat = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 })
+const thresholdFormat = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 0 })
 
 export function SportViewer({
   result,
+  confirmedByUser = false,
+  source = 'image',
   onOpenAr,
+  onConfirmSport,
+  onOpenOtherSports,
+  onRetryCapture,
   previewMode = false,
   onClosePreview,
 }: {
-  result: { label: string; is_uncertain: boolean; confidence?: number } | null
+  result: {
+    label: string
+    is_uncertain: boolean
+    confidence?: number
+    threshold?: number
+    top3?: ReadonlyArray<SportSuggestion>
+  } | null
+  confirmedByUser?: boolean
+  source?: 'camera' | 'image'
   onOpenAr?: () => void
+  onConfirmSport?: (label: string) => void
+  onOpenOtherSports?: () => void
+  onRetryCapture?: () => void
   previewMode?: boolean
   onClosePreview?: () => void
 }) {
   const [library, setLibrary] = useState<Library>('loading')
   const [attempt, setAttempt] = useState(0)
-  const model = pickSportModel(result)
+  const model = pickSportModel(previewMode && result ? { ...result, is_uncertain: false } : result)
+  const needsConfirmation = !previewMode && model.reason === 'uncertain' && result !== null
 
   useEffect(() => {
+    if (needsConfirmation) return
     let cancelled = false
     loadViewer()
       .then(() => { if (!cancelled) setLibrary('ready') })
       .catch(() => { if (!cancelled) setLibrary('error') })
     return () => { cancelled = true }
-  }, [attempt])
+  }, [attempt, needsConfirmation])
+
+  if (needsConfirmation && result) {
+    const suggestions = topSportSuggestions(result)
+    const threshold = result.threshold ?? 0.6
+    return (
+      <section
+        aria-labelledby="viewer-title"
+        className="rounded-3xl border border-warning-line/70 bg-warning-surface/40 p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-warning-line bg-warning-surface px-3 py-1 text-xs font-semibold text-warning">
+            <TriangleAlert size={14} aria-hidden="true" />
+            Chưa chắc chắn
+            {result.confidence !== undefined && (
+              <span className="tabular-nums">· {confidenceFormat.format(result.confidence)}</span>
+            )}
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            Ngưỡng xác nhận: {thresholdFormat.format(threshold)}
+          </span>
+        </div>
+
+        <h2 id="viewer-title" className="mt-3 font-display text-2xl leading-tight font-bold tracking-wide sm:text-3xl">
+          Xác nhận môn trước khi mở 3D &amp; AR
+        </h2>
+        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+          Độ tin cậy dưới {thresholdFormat.format(threshold)} nên mô hình 3D chưa được mở tự động. Hãy chọn đúng môn từ 3 gợi ý bên dưới hoặc {source === 'camera' ? 'chụp lại' : 'chọn ảnh khác'}.
+        </p>
+
+        <div className="mt-4 space-y-2" role="group" aria-label="Ba gợi ý môn thể thao">
+          {suggestions.map((item, index) => {
+            const displayName = sportNameVi(item.label)
+            const showRaw = displayName !== item.label
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => onConfirmSport?.(item.label)}
+                className="group flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl border border-border bg-card/90 px-3.5 py-2.5 text-left transition-colors hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-warning-line/70 bg-warning-surface text-xs font-bold text-warning tabular-nums">
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-foreground">{displayName}</span>
+                    {showRaw && (
+                      <span className="block truncate text-[11px] text-muted-foreground capitalize">{item.label}</span>
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                    {confidenceFormat.format(item.confidence)}
+                  </span>
+                  <ChevronRight size={16} className="text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          {onOpenOtherSports && (
+            <Button variant="outline" className="min-h-11 flex-1" onClick={onOpenOtherSports}>
+              <Edit3 size={16} aria-hidden="true" />Chọn môn khác
+            </Button>
+          )}
+          {onRetryCapture && (
+            <Button variant="outline" className="min-h-11 flex-1" onClick={onRetryCapture}>
+              {source === 'camera' ? (
+                <><Camera size={16} aria-hidden="true" />Chụp lại</>
+              ) : (
+                <><ImageUp size={16} aria-hidden="true" />Chọn ảnh khác</>
+              )}
+            </Button>
+          )}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section aria-labelledby="viewer-title" className="rounded-3xl border border-border bg-card/60 p-5 sm:p-6">
@@ -234,18 +335,27 @@ export function SportViewer({
                 {previewMode ? (
                   <>
                     <Gamepad2 size={13} className="text-primary" aria-hidden="true" />
-                    <span>Đang xem trước mô hình 3D & AR</span>
+                    <span>Đang xem trước mô hình 3D &amp; AR</span>
                   </>
-                ) : result.is_uncertain ? 'Chưa chắc chắn, có thể là' : 'Môn thể thao nhận diện được'}
+                ) : confirmedByUser ? (
+                  <>
+                    <CheckCircle2 size={13} className="text-primary" aria-hidden="true" />
+                    <span>Môn bạn đã xác nhận</span>
+                  </>
+                ) : 'Môn thể thao nhận diện được'}
               </p>
               <h2 id="viewer-title" className="mt-0.5 break-words font-display text-3xl leading-tight font-bold tracking-wide">{display}</h2>
               {raw && <p className="mt-0.5 text-xs text-muted-foreground capitalize">{raw}</p>}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {result.confidence !== undefined && !previewMode && (
-                <span className={cn('rounded-full px-3 py-1 font-display text-lg font-bold tabular-nums',
-                  result.is_uncertain ? 'bg-warning/15 text-warning' : 'bg-primary/15 text-primary')}>
+              {result.confidence !== undefined && !previewMode && !confirmedByUser && (
+                <span className="rounded-full bg-primary/15 px-3 py-1 font-display text-lg font-bold text-primary tabular-nums">
                   {confidenceFormat.format(result.confidence)}
+                </span>
+              )}
+              {confirmedByUser && !previewMode && (
+                <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary">
+                  Đã xác nhận
                 </span>
               )}
               {previewMode && onClosePreview && (
@@ -285,7 +395,7 @@ export function SportViewer({
             model={model}
             label={result?.label ?? null}
             onOpenAr={onOpenAr}
-            showInteractiveButton={previewMode}
+            showInteractiveButton={previewMode || confirmedByUser}
           />
         )}
       </div>

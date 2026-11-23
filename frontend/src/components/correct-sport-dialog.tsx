@@ -1,27 +1,51 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Check, Search, X } from 'lucide-react'
-import { sportNamesVi } from '../lib/sport-names'
+import { SPORT_MODEL_FILES } from '../lib/sport-models'
+import { sportNameVi } from '../lib/sport-names'
 import { cn } from '../lib/utils'
+
+const DEFAULT_CLASSES = Object.keys(SPORT_MODEL_FILES)
 
 export function CorrectSportDialog({
   open,
   onOpenChange,
   currentLabel,
+  classes = DEFAULT_CLASSES,
   onSelect,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentLabel: string
+  classes?: readonly string[]
   onSelect: (newLabel: string) => void
 }) {
   const [search, setSearch] = useState('')
 
+  function closeDialog() {
+    setSearch('')
+    onOpenChange(false)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setSearch('')
+        onOpenChange(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, onOpenChange])
+
   const sportsList = useMemo(() => {
-    return Object.entries(sportNamesVi).map(([id, viName]) => ({
+    const activeClasses = classes.length > 0 ? classes : DEFAULT_CLASSES
+    return activeClasses.map((id) => ({
       id,
-      viName,
+      viName: sportNameVi(id),
     }))
-  }, [])
+  }, [classes])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -41,7 +65,7 @@ export function CorrectSportDialog({
       aria-modal="true"
       aria-labelledby="correct-dialog-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm"
-      onClick={() => onOpenChange(false)}
+      onClick={closeDialog}
     >
       <div
         className="relative w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl transition-all"
@@ -53,7 +77,7 @@ export function CorrectSportDialog({
           </h2>
           <button
             type="button"
-            onClick={() => onOpenChange(false)}
+            onClick={closeDialog}
             className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label="Đóng"
           >
@@ -90,7 +114,7 @@ export function CorrectSportDialog({
                   type="button"
                   onClick={() => {
                     onSelect(item.id)
-                    onOpenChange(false)
+                    closeDialog()
                   }}
                   className={cn(
                     'flex w-full min-h-11 items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors',
