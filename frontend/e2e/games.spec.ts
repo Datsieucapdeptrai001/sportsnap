@@ -376,4 +376,36 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       })
     })
   }
+
+  test('sport: archery pull-down bowstring release fires arrow cleanly', async ({ page }) => {
+    await setupMockApi(page, 'archery')
+    await page.goto('/?e2e=1')
+    await openArDialog(page, 'archery')
+    await startGame(page)
+
+    const before = await getGameSnapshot(page)
+    expect(before?.phase).toBe('playing')
+    expect(before?.left).toBe(8)
+
+    await page.evaluate(async () => {
+      const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      const sx = rect.left + rect.width / 2
+      const sy = rect.top + rect.height * 0.68
+      canvas.dispatchEvent(new PointerEvent('pointerdown', {
+        clientX: sx, clientY: sy, pointerId: 1, bubbles: true, cancelable: true,
+      }))
+      await new Promise((r) => setTimeout(r, 80))
+      window.dispatchEvent(new PointerEvent('pointermove', {
+        clientX: sx, clientY: sy + 105, pointerId: 1, bubbles: true, cancelable: true,
+      }))
+      await new Promise((r) => setTimeout(r, 120))
+      window.dispatchEvent(new PointerEvent('pointerup', {
+        clientX: sx, clientY: sy + 105, pointerId: 1, bubbles: true, cancelable: true,
+      }))
+    })
+
+    await expect.poll(async () => (await getGameSnapshot(page))?.left, { timeout: 3000 }).toBe(7)
+  })
 })

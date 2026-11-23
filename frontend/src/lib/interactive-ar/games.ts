@@ -77,7 +77,7 @@ export const SPORT_GAMES: Readonly<Record<string, SportGameConfig>> = {
   },
   archery: {
     mode: 'shoot', title: 'Bắn cung trúng đích', icon: '🏹', prop: '🏹', accent: '#7c2d12',
-    hint: 'Vuốt lên để bắn – càng gần tâm càng nhiều điểm', targetKind: 'bullseye', targetRadius: 0.18, targetSpeed: 0.2, rings: true,
+    hint: 'Kéo dây cung xuống (hoặc vuốt lên) để ngắm & thả tay bắn tên', targetKind: 'bullseye', targetRadius: 0.18, targetSpeed: 0.2, rings: true,
   },
   polo: {
     mode: 'shoot', title: 'Đánh bóng mã cầu', icon: '🐎', prop: '🔴', accent: '#365314',
@@ -102,7 +102,7 @@ export const SPORT_GAMES: Readonly<Record<string, SportGameConfig>> = {
   },
   'high jump': {
     mode: 'timing', title: 'Bật nhảy qua xà', icon: '🏃', prop: '🏃', accent: '#0f172a',
-    hint: 'Chạm đúng nhịp để bật nhảy – xà cao dần', zone: 0.2, sweepSpeed: 0.75,
+    hint: 'Chạm đúng vùng xanh khi chạy đà để bật nhảy Fosbury Flop qua xà', zone: 0.2, sweepSpeed: 0.75,
   },
   'uneven bars': {
     mode: 'timing', title: 'Buông tay trên xà', icon: '🤸', prop: '🤸', accent: '#4c1d95',
@@ -510,4 +510,101 @@ export function isSoccerInGoal(ballPos: { x: number; y: number; z: number }): bo
 /** Goalkeeper horizontal world X coordinate in meters for the 3D penalty goal. */
 export function soccerKeeperWorldX(tSec: number, speed = 1.45): number {
   return Math.sin(tSec * speed) * (SOCCER_GOAL_HALF_W * 0.62)
+}
+
+// -------------------------------------- TikTok AR archery bowstring & high jump
+
+export interface ArcheryDrawState {
+  /** Bowstring pull tension in 0..1. */
+  tension: number
+  /** Normalized target aim point in 0..1 canvas coordinates. */
+  aim: Point
+  /** Bow rotation angle in radians (-0.55..0.55). */
+  angle: number
+  /** True when the user is pulling the bowstring downward (slingshot style). */
+  isPullDown: boolean
+}
+
+/**
+ * Computes real-time bowstring tension, bow angle, and laser sight aim point on the target
+ * from a pointer drag `(dx, dy)` relative to the touch-down point.
+ * Supports both pulling the bowstring downward (`dy > 0`, like TikTok "Pull it long")
+ * and swiping upward (`dy < 0`).
+ */
+export function archeryDrawState(dx: number, dy: number): ArcheryDrawState {
+  const isPullDown = dy >= 0
+  const pullMag = Math.abs(dy)
+  const tension = Math.max(0, Math.min(1, pullMag / 135))
+  // Pulling finger left aims arrow right (slingshot), or dragging directly horizontally shifts aim.
+  const rawLean = isPullDown
+    ? -dx / Math.max(110, pullMag * 0.85)
+    : dx / Math.max(80, pullMag)
+  const lean = Math.max(-1, Math.min(1, rawLean))
+  const aimX = Math.max(0.08, Math.min(0.92, 0.5 + lean * 0.42))
+  // At ~75% tension the sight settles right on TARGET_Y (0.30).
+  const aimY = Math.max(0.12, Math.min(0.85, 0.86 - tension * 0.75))
+  const angle = lean * 0.48
+  return { tension, aim: { x: aimX, y: aimY }, angle, isPullDown }
+}
+
+/**
+ * Resolves where an archery arrow lands when the player releases the bowstring.
+ * - If pulled downward (`dy >= 20`), uses bowstring tension & slingshot aim (`archeryDrawState`).
+ * - If swiped upward (`dy <= -20`), delegates to `landingFromSwipe` so flick gestures and E2E tests work identically.
+ */
+export function archeryLandingFromGesture(dx: number, dy: number, dtMs: number): Point | null {
+  if (dy >= MIN_UPWARD_SWIPE_PX) {
+    const state = archeryDrawState(dx, dy)
+    if (state.tension < 0.14) return null
+    return state.aim
+  }
+  return landingFromSwipe(dx, dy, dtMs)
+}
+
+export interface HighJumpTakeoffFrame {
+  /** Normalized horizontal jumper position (0..1 of canvas width). */
+  x: number
+  /** Normalized vertical jumper position (0..1 of canvas height, smaller = higher). */
+  y: number
+  /** Body rotation angle in radians for the Fosbury Flop back-arch. */
+  rotation: number
+  /** Back-arch curvature factor (0..1). */
+  arch: number
+  /** True when the jumper knocked the crossbar off the uprights. */
+  knockedOff: boolean
+  /** Vertical drop of the crossbar in normalized canvas height (0 when intact). */
+  barDrop: number
+  /** Tilt angle of the falling crossbar in radians. */
+  barTilt: number
+}
+
+/**
+ * Computes the animated Fosbury Flop high-jump trajectory and crossbar physics
+ * for `progress` in `0..1` over the 700ms jump sequence after tapping.
+ * Crossbar sits at `y = 0.44`. Clearing requires peaking well above `0.44` (`y ~ 0.27`).
+ */
+export function highJumpTakeoffFrame(progress: number, grade: TimingGrade): HighJumpTakeoffFrame {
+  const u = Math.max(0, Math.min(1, progress))
+  const cleared = grade !== 'miss'
+  // Jumper runs from left-front (x=0.28) across the center bar (x=0.50) onto the mat (x=0.64)
+  const x = 0.28 + u * 0.36
+  const startY = 0.56
+  const matY = 0.49
+  const peakLift = grade === 'perfect' ? 0.31 : grade === 'good' ? 0.26 : 0.12
+  const linearY = startY + (matY - startY) * u
+  const arc = Math.sin(Math.PI * u) * peakLift
+  const y = linearY - arc
+  const arch = cleared ? Math.sin(Math.PI * u) : Math.sin(Math.PI * u) * 0.35
+  const rotation = cleared ? -u * Math.PI * 1.15 : u * Math.PI * 0.45
+  const hitPhase = !cleared && u >= 0.42
+  const fallU = hitPhase ? (u - 0.42) / 0.58 : 0
+  return {
+    x,
+    y,
+    rotation,
+    arch,
+    knockedOff: hitPhase,
+    barDrop: hitPhase ? fallU * fallU * 0.16 : 0,
+    barTilt: hitPhase ? fallU * 0.55 : 0,
+  }
 }

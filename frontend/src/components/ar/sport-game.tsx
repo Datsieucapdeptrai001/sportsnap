@@ -2,12 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, RotateCcw, Sparkles, SwitchCamera, Trophy, Volume2, VolumeX } from 'lucide-react'
 import {
   SHOOT_ATTEMPTS, SHOOT_FLIGHT_MS, TARGET_Y, TIMING_ATTEMPTS,
-  aimArcPoints, getSportGame, highJumpBarHeight, isBlockedByKeeper, keeperX, landingFromSwipe,
+  archeryLandingFromGesture, getSportGame, highJumpBarHeight, isBlockedByKeeper, keeperX, landingFromSwipe,
   markerPos, mashScore, mashSnapshot, shootPoints, streakBonus, targetX, timingGrade, timingPoints, zoneAfterStreak,
   type Point, type SportGameConfig, type TargetKind,
 } from '../../lib/interactive-ar/games'
 import { soundEngine } from '../../lib/interactive-ar/sound-effects'
 import { Button } from '../ui/button'
+import {
+  drawArcheryScene,
+  drawHighJumpScene,
+  drawMashSportArena,
+  drawShootSportForeground,
+  drawTikTokRoundStrip,
+  drawTimingSportAction,
+  type ActionAnim,
+  type PinnedArrow,
+  type RoundRecord,
+} from './sport-scenes'
 import { useCameraBackground } from './use-camera-background'
 
 type Phase = 'ready' | 'playing' | 'over'
@@ -33,6 +44,11 @@ interface Runtime {
   fx: Fx[]
   particles: Particle[]
   rings: Ring[]
+  roundHistory: RoundRecord[]
+  pinnedArrows: PinnedArrow[]
+  lastAction: ActionAnim | null
+  lastTapAt: number
+  punchHand: 'left' | 'right'
 }
 
 interface Hud {
@@ -57,6 +73,7 @@ function createRuntime(cfg: SportGameConfig): Runtime {
     startedAt: 0, swipe: null, shot: null,
     round: { center: 0.5, zone: cfg.zone ?? 0.2, start: 0, frozenUntil: 0, frozenPos: 0 },
     taps: 0, overAt: null, result: null, lastHudAt: 0, fx: [], particles: [], rings: [],
+    roundHistory: [], pinnedArrows: [], lastAction: null, lastTapAt: 0, punchHand: 'left',
   }
 }
 
@@ -188,16 +205,6 @@ function drawTarget(ctx: CanvasRenderingContext2D, kind: TargetKind, cx: number,
     ctx.moveTo(cx + r * 0.3, cy - r * 0.3); ctx.lineTo(cx - r * 0.3, cy + r * 0.3); ctx.stroke()
   }
   ctx.restore()
-}
-
-function bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: number, color: string): void {
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'
-  ctx.fillRect(x, y, w, h)
-  ctx.fillStyle = color
-  ctx.fillRect(x, y, w * Math.max(0, Math.min(1, fill)), h)
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)'
-  ctx.lineWidth = 1.5
-  ctx.strokeRect(x, y, w, h)
 }
 
 // -------------------------------------------------------------------- view
@@ -359,8 +366,20 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       rt.swipe = null
       if (cfg.mode !== 'shoot' || !swipe || rt.phase !== 'playing' || rt.shot) return
       const now = performance.now()
-      const landing = landingFromSwipe(event.clientX - swipe.x, event.clientY - swipe.y, now - swipe.t)
-      if (!landing) { emit({ message: 'Vuốt thẳng lên trên để ném!' }); return }
+      const dx = event.clientX - swipe.x
+      const dy = event.clientY - swipe.y
+      const dt = now - swipe.t
+      const landing = name === 'archery'
+        ? archeryLandingFromGesture(dx, dy, dt)
+        : landingFromSwipe(dx, dy, dt)
+      if (!landing) {
+        emit({
+          message: name === 'archery'
+            ? 'Kéo dây cung xuống sâu hơn (hoặc vuốt lên) để bắn tên!'
+            : 'Vuốt thẳng lên trên để ném!',
+        })
+        return
+      }
       rt.shot = { landing, start: now }
       soundEngine.triggerHaptic('light')
       if (soundRef.current) soundEngine.playBounce()
@@ -390,14 +409,23 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       rt.left -= 1
       rt.round.frozenUntil = now + 700
       rt.round.frozenPos = pos
+      rt.roundHistory.push({ points, hit: base > 0, grade })
+      rt.lastAction = { grade, at: now, points, pos }
       const color = grade === 'miss' ? '#fca5a5' : grade === 'perfect' ? '#fde047' : '#86efac'
-      addFx(grade === 'perfect' ? `HOÀN HẢO +${points}` : grade === 'good' ? `TỐT +${points}` : 'TRƯỢT', width / 2, height * 0.5, color, now)
+      const fxText = name === 'high jump'
+        ? (grade === 'miss' ? 'RƠI XÀ! ✕' : `QUA XÀ ${highJumpBarHeight(rt.streak - 1).toFixed(2)}m! +${points}`)
+        : name === 'baseball'
+          ? (grade === 'perfect' ? `HOME RUN! +${points}` : grade === 'good' ? `BASE HIT +${points}` : 'STRIKE!')
+          : (grade === 'perfect' ? `HOÀN HẢO +${points}` : grade === 'good' ? `TỐT +${points}` : 'TRƯỢT')
+      addFx(fxText, width / 2, height * 0.48, color, now)
       if (grade !== 'miss') spawnBurst(width * (0.1 + pos * 0.8), height * 0.62, color, now, grade === 'perfect' ? 24 : 12)
       play(grade === 'miss' ? 'miss' : 'hit')
       soundEngine.triggerHaptic(grade === 'miss' ? 'medium' : 'success')
       emit({
         score: rt.score, streak: rt.streak, left: rt.left,
-        message: grade === 'miss' ? 'Trượt rồi! Canh lại nhịp nhé.' : grade === 'perfect' ? 'Chuẩn từng mili-giây! 🎉' : 'Khá tốt!',
+        message: name === 'high jump'
+          ? (grade === 'miss' ? 'Chạm xà rồi! Canh đúng vùng xanh để bật nhảy Fosbury Flop nhé.' : `Qua mức xà ${highJumpBarHeight(rt.streak - 1).toFixed(2)} m! Nâng xà lên ${highJumpBarHeight(rt.streak).toFixed(2)} m 🎉`)
+          : (grade === 'miss' ? 'Trượt rồi! Canh lại nhịp nhé.' : grade === 'perfect' ? 'Chuẩn từng mili-giây! 🎉' : 'Khá tốt!'),
       })
       if (rt.left <= 0) scheduleEnd(now)
     }
@@ -406,6 +434,8 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       const rt = rtRef.current
       if (now < rt.startedAt || rt.overAt) return
       rt.taps += 1
+      rt.lastTapAt = now
+      rt.punchHand = rt.punchHand === 'left' ? 'right' : 'left'
       soundEngine.triggerHaptic('light')
     }
 
@@ -438,10 +468,29 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
           const points = base > 0 ? base + streakBonus(rt.streak) : 0
           rt.score += points
           rt.left -= 1
+          rt.roundHistory.push({ points, hit: points > 0 })
+          if (name === 'archery' && points > 0) {
+            rt.pinnedArrows.push({
+              dxNorm: Math.max(-0.92, Math.min(0.92, (rt.shot.landing.x - tx) / radius)),
+              dyNorm: Math.max(-0.92, Math.min(0.92, (rt.shot.landing.y - TARGET_Y) / (radius * aspect))),
+              points: base,
+            })
+          }
           const lx = rt.shot.landing.x * width
           const ly = rt.shot.landing.y * height
+          const hitText = blocked
+            ? '🧤 BỊ CẢN!'
+            : points > 0
+              ? (name === 'archery' && base === 10
+                  ? `HỒNG TÂM 10.0 🎯 (+${points})`
+                  : name === 'american football'
+                    ? `IT'S GOOD! 🙌 (+${points})`
+                    : name === 'golf'
+                      ? `VÀO LỖ ⛳ (+${points})`
+                      : `+${points}`)
+              : 'TRƯỢT'
           addFx(
-            blocked ? '🧤 BỊ CẢN!' : points > 0 ? `+${points}` : 'TRƯỢT',
+            hitText,
             lx, ly, points > 0 ? '#fde047' : '#fca5a5', now,
           )
           if (points > 0) spawnBurst(lx, ly, '#fde047', now, 20)
@@ -485,9 +534,9 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       const rt = rtRef.current
       ctx.clearRect(0, 0, width, height)
       drawCourtBackdrop(ctx, name, width, height, now)
-      const bob = reduced ? 0 : Math.sin(now * 0.004) * height * 0.008
 
       if (cfg.mode === 'shoot') {
+        drawTikTokRoundStrip(ctx, width, SHOOT_ATTEMPTS, rt.roundHistory)
         const radiusNorm = cfg.targetRadius ?? 0.18
         const r = radiusNorm * width
         const txNorm = targetX(now / 1000, cfg.targetSpeed ?? 0)
@@ -495,110 +544,111 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
         const ty = TARGET_Y * height
         ctx.fillStyle = 'rgba(0,0,0,0.22)'
         ctx.fillRect(0, height * 0.74, width, height * 0.26)
-        drawTarget(ctx, cfg.targetKind ?? 'goal', tx, ty, r)
 
-        if (hasKeeper) {
-          const kx = keeperX(now / 1000, txNorm, radiusNorm) * width
-          emoji(ctx, '🧤', kx, ty + r * 0.18, Math.min(width * 0.095, 42))
-        }
-
-        const size = Math.min(width * 0.13, 72)
-        const sx = width / 2
-        const sy = height * 0.88
-
-        // Live aim trajectory preview dots while swiping
-        if (rt.swipe && rt.phase === 'playing' && !rt.shot) {
-          const dx = rt.swipe.curX - rt.swipe.x
-          const dy = rt.swipe.curY - rt.swipe.y
-          const dt = Math.max(now - rt.swipe.t, 45)
-          const dots = aimArcPoints(dx, dy, dt, 8)
-          ctx.save()
-          dots.forEach((pt, idx) => {
-            const frac = (idx + 1) / dots.length
-            ctx.beginPath()
-            ctx.arc(pt.x * width, pt.y * height, Math.max(2.5, 6 * (1 - frac * 0.5)), 0, Math.PI * 2)
-            ctx.fillStyle = idx === dots.length - 1 ? 'rgba(253,224,71,0.9)' : `rgba(52,211,153,${0.85 - frac * 0.45})`
-            ctx.fill()
-          })
-          ctx.restore()
-        }
-
-        if (rt.shot) {
-          const u = Math.min(1, (now - rt.shot.start) / SHOOT_FLIGHT_MS)
-          const x = sx + (rt.shot.landing.x * width - sx) * u
-          const groundY = sy + (rt.shot.landing.y * height - sy) * u
-          const arcLift = Math.sin(Math.PI * u) * height * 0.12
-          const y = groundY - arcLift
-          // Ground shadow under flying prop
-          ctx.save()
-          ctx.beginPath()
-          ctx.ellipse(x, groundY + size * 0.22 * (1 - 0.5 * u), size * 0.34 * (1 - 0.5 * u), size * 0.11 * (1 - 0.5 * u), 0, 0, Math.PI * 2)
-          ctx.fillStyle = 'rgba(0,0,0,0.35)'
-          ctx.fill()
-          ctx.restore()
-          emoji(ctx, cfg.prop, x, y, size * (1 - 0.52 * u), reduced ? 0 : u * Math.PI * 4)
-        } else if (rt.phase === 'playing' && rt.left > 0) {
-          emoji(ctx, cfg.prop, sx, sy + bob, size)
-          if (!rt.swipe) label(ctx, '⬆ vuốt lên để nhắm & ném', sx, sy - size * 0.95, 13, 'rgba(255,255,255,0.85)')
+        if (name === 'archery') {
+          drawArcheryScene(
+            ctx,
+            cfg,
+            width,
+            height,
+            now,
+            rt.swipe,
+            rt.shot,
+            rt.pinnedArrows,
+            txNorm,
+            rt.phase === 'playing',
+            rt.left,
+          )
+        } else {
+          drawTarget(ctx, cfg.targetKind ?? 'goal', tx, ty, r)
+          drawShootSportForeground(
+            ctx,
+            name,
+            cfg,
+            width,
+            height,
+            now,
+            rt.swipe,
+            rt.shot,
+            txNorm,
+            hasKeeper,
+            rt.phase === 'playing',
+            rt.left,
+            reduced,
+          )
         }
       } else if (cfg.mode === 'timing') {
+        drawTikTokRoundStrip(ctx, width, TIMING_ATTEMPTS, rt.roundHistory)
         const x0 = width * 0.1
         const bw = width * 0.8
-        const by = height * 0.62
+        const by = height * 0.65
         const bh = Math.max(20, height * 0.045)
-        emoji(ctx, cfg.prop, width / 2, height * 0.3 + bob * 2, Math.min(width * 0.28, 140))
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'
+        const frozen = rt.round.frozenUntil > 0 && now < rt.round.frozenUntil
+        const pos = frozen ? rt.round.frozenPos : markerPos((now - rt.round.start) / 1000, cfg.sweepSpeed ?? 0.8)
+
+        if (name === 'high jump') {
+          drawHighJumpScene(ctx, width, height, now, rt.streak, pos, rt.lastAction)
+        } else {
+          drawTimingSportAction(
+            ctx,
+            name,
+            width,
+            height,
+            now,
+            rt.streak,
+            pos,
+            rt.round.center,
+            rt.round.zone,
+            rt.lastAction,
+          )
+        }
+
+        // Timing gauge bar
+        ctx.fillStyle = 'rgba(0,0,0,0.55)'
         ctx.fillRect(x0, by, bw, bh)
         const zoneX = x0 + (rt.round.center - rt.round.zone / 2) * bw
-        ctx.fillStyle = 'rgba(34,197,94,0.75)'
+        ctx.fillStyle = 'rgba(34,197,94,0.78)'
         ctx.fillRect(zoneX, by, rt.round.zone * bw, bh)
-        ctx.fillStyle = 'rgba(253,224,71,0.9)'
+        ctx.fillStyle = 'rgba(253,224,71,0.92)'
         ctx.fillRect(x0 + (rt.round.center - rt.round.zone * 0.2) * bw, by, rt.round.zone * 0.4 * bw, bh)
         ctx.strokeStyle = '#fff'
         ctx.lineWidth = 2
         ctx.strokeRect(x0, by, bw, bh)
-        const frozen = rt.round.frozenUntil > 0 && now < rt.round.frozenUntil
-        const pos = frozen ? rt.round.frozenPos : markerPos((now - rt.round.start) / 1000, cfg.sweepSpeed ?? 0.8)
-        if (name === 'high jump') {
-          const barY = height * 0.44
-          ctx.save()
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-          ctx.lineWidth = 3
-          ctx.beginPath(); ctx.moveTo(width * 0.22, barY + 36); ctx.lineTo(width * 0.22, barY - 14); ctx.stroke()
-          ctx.beginPath(); ctx.moveTo(width * 0.78, barY + 36); ctx.lineTo(width * 0.78, barY - 14); ctx.stroke()
-          ctx.strokeStyle = '#ef4444'
-          ctx.lineWidth = 3
-          ctx.beginPath(); ctx.moveTo(width * 0.2, barY); ctx.lineTo(width * 0.8, barY); ctx.stroke()
-          label(ctx, `Xà: ${highJumpBarHeight(rt.streak).toFixed(2)} m`, width / 2, barY - 14, 13, '#fde047')
-          ctx.restore()
+
+        if (rt.phase === 'playing') {
+          emoji(ctx, '🔻', x0 + pos * bw, by - bh * 0.85, Math.min(width * 0.085, 38))
         }
-        if (rt.phase === 'playing') emoji(ctx, cfg.prop === '🏃' || cfg.prop === '🤸' || cfg.prop === '⛸️' ? '🔻' : cfg.prop, x0 + pos * bw, by - bh * 0.9, Math.min(width * 0.09, 44))
-        label(ctx, rt.phase === 'playing' ? 'CHẠM khi vào vùng xanh' : '', width / 2, by + bh * 2.2, 14, 'rgba(255,255,255,0.85)')
+        label(
+          ctx,
+          rt.phase === 'playing'
+            ? (name === 'high jump' ? 'CHẠM đúng vùng xanh để giậm nhảy qua xà!' : 'CHẠM khi con trỏ vào vùng xanh')
+            : '',
+          width / 2,
+          by + bh * 2.1,
+          13.5,
+          'rgba(255,255,255,0.9)',
+        )
       } else {
         const goal = cfg.goal ?? 40
         const seconds = cfg.seconds ?? 10
         const elapsed = Math.max(0, (now - rt.startedAt) / 1000)
         const snap = mashSnapshot(rt.taps, elapsed, goal, seconds, cfg.rival ?? 4)
-        const lanes = cfg.lanes ?? ['Bạn', 'Đối thủ']
-        const x0 = width * 0.1
-        const bw = width * 0.8
-        const rows: Array<[string, number, string, string]> = [
-          [lanes[0], snap.you, cfg.prop, '#22c55e'],
-          [lanes[1], snap.rival, cfg.rivalIcon ?? cfg.prop, '#ef4444'],
-        ]
-        rows.forEach(([laneName, value, icon, color], i) => {
-          const y = height * (0.34 + i * 0.2)
-          label(ctx, laneName, x0, y - height * 0.07, 14, '#fff', 'left')
-          bar(ctx, x0, y, bw, 14, value, color)
-          emoji(ctx, icon, x0 + value * bw, y - 14, Math.min(width * 0.1, 46))
-        })
-        ctx.strokeStyle = '#fde047'
-        ctx.lineWidth = 3
-        ctx.setLineDash([6, 6])
-        ctx.beginPath(); ctx.moveTo(x0 + bw, height * 0.22); ctx.lineTo(x0 + bw, height * 0.62); ctx.stroke()
-        ctx.setLineDash([])
-        label(ctx, '🏁', x0 + bw, height * 0.2, 18)
-        if (rt.phase === 'playing') label(ctx, `Chạm: ${rt.taps} / ${goal}`, width / 2, height * 0.78, 18, '#fde047')
+        drawMashSportArena(
+          ctx,
+          name,
+          cfg,
+          width,
+          height,
+          now,
+          rt.startedAt,
+          rt.taps,
+          rt.lastTapAt,
+          rt.punchHand,
+          snap,
+        )
+        if (rt.phase === 'playing') {
+          label(ctx, `Chạm: ${rt.taps} / ${goal}`, width / 2, height * 0.82, 17, '#fde047')
+        }
       }
 
       // Expanding hit shockwave rings
@@ -700,9 +750,9 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       </div>
 
       {hud.phase === 'playing' && (
-        <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex flex-col items-center gap-1 px-4">
-          <div className="rounded-full border border-white/20 bg-black/60 px-3 py-0.5 text-xs font-semibold tabular-nums">{counter.text}</div>
-          {hud.message && <div role="status" className="rounded-full border border-white/20 bg-black/75 px-4 py-1.5 text-center text-xs font-medium text-amber-300 shadow-lg">{hud.message}</div>}
+        <div className="pointer-events-none absolute inset-x-0 top-13 z-10 flex flex-wrap items-center justify-center gap-1.5 px-3">
+          <div className="rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">{counter.text}</div>
+          {hud.message && <div role="status" className="rounded-full border border-white/20 bg-black/80 px-3 py-0.5 text-center text-[11px] font-medium text-amber-300 shadow-lg">{hud.message}</div>}
         </div>
       )}
 

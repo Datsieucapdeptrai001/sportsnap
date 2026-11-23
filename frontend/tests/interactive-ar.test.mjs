@@ -5,10 +5,11 @@ import { cameraErrorMessage, shouldRetryCamera } from '../src/lib/interactive-ar
 import {
   BASKETBALL_GRAVITY, BASKETBALL_LABEL, BASKETBALL_RIM, BASKETBALL_RIM_RADIUS, BASKETBALL_START,
   SOCCER_GOAL_HALF_W, SOCCER_GOAL_Z, SOCCER_LABEL, SPORT_GAMES, TARGET_Y,
-  aimArcPoints, calculateBasketballVelocity, calculateSoccerVelocity, getSportGame, hasInteractiveGame, hasSportGame,
-  highJumpBarHeight, interactiveTabLabel, isBasketballGoal, isBlockedByKeeper, isSoccerInGoal, keeperX,
-  landingFromSwipe, markerPos, mashScore, mashSnapshot, shootPoints, simulateBasketballShot, soccerKeeperWorldX,
-  streakBonus, targetX, timingGrade, timingPoints, zoneAfterStreak,
+  aimArcPoints, archeryDrawState, archeryLandingFromGesture, calculateBasketballVelocity, calculateSoccerVelocity,
+  getSportGame, hasInteractiveGame, hasSportGame, highJumpBarHeight, highJumpTakeoffFrame, interactiveTabLabel,
+  isBasketballGoal, isBlockedByKeeper, isSoccerInGoal, keeperX, landingFromSwipe, markerPos, mashScore,
+  mashSnapshot, shootPoints, simulateBasketballShot, soccerKeeperWorldX, streakBonus, targetX, timingGrade,
+  timingPoints, zoneAfterStreak,
 } from '../src/lib/interactive-ar/games.ts'
 import { sportNamesVi } from '../src/lib/sport-names.ts'
 
@@ -325,4 +326,39 @@ test('3D soccer penalty velocity, goal bounds and keeper movement work cleanly',
     assert.ok(Math.abs(soccerKeeperWorldX(t)) <= SOCCER_GOAL_HALF_W)
   }
 })
+
+test('archery bowstring pull-down and swipe-up gestures both resolve target landings cleanly', () => {
+  const halfDraw = archeryDrawState(0, 100)
+  assert.equal(halfDraw.isPullDown, true)
+  assert.ok(halfDraw.tension > 0.7 && halfDraw.tension <= 1)
+  assert.equal(halfDraw.aim.x, 0.5)
+  assert.ok(Math.abs(halfDraw.aim.y - TARGET_Y) < 0.05)
+
+  // Tiny pull (< 20px) is ignored
+  assert.equal(archeryLandingFromGesture(0, 10, 100), null)
+
+  // Pulling bowstring down (~101px) hits the bullseye center at TARGET_Y = 0.30
+  const pulled = archeryLandingFromGesture(0, 101, 250)
+  assert.ok(pulled)
+  assert.equal(shootPoints(pulled, { x: 0.5, y: TARGET_Y }, 0.18, 0.7, true), 10)
+
+  // Swiping upward still works identically for flick gestures and E2E tests
+  const swiped = archeryLandingFromGesture(0, -190, 100)
+  assert.ok(swiped)
+  assert.equal(shootPoints(swiped, { x: 0.5, y: TARGET_Y }, 0.18, 0.7, true), 10)
+})
+
+test('highJumpTakeoffFrame arches jumper over crossbar on perfect/good and knocks bar off on miss', () => {
+  const peakPerfect = highJumpTakeoffFrame(0.5, 'perfect')
+  assert.ok(peakPerfect.y < 0.3, `expected peak y < 0.30 above bar, got ${peakPerfect.y}`)
+  assert.ok(peakPerfect.arch > 0.9)
+  assert.equal(peakPerfect.knockedOff, false)
+  assert.equal(peakPerfect.barDrop, 0)
+
+  const lateMiss = highJumpTakeoffFrame(0.8, 'miss')
+  assert.equal(lateMiss.knockedOff, true)
+  assert.ok(lateMiss.barDrop > 0.03)
+  assert.ok(lateMiss.barTilt > 0.1)
+})
+
 
