@@ -15,7 +15,7 @@ from app.core.config import Settings
 from app.core.errors import APIError
 from app.main import create_app
 from app.models_config import MODEL_MANIFESTS, get_manifest_by_id
-from app.verify_models import get_cached_or_verify
+from app.verify_models import get_cached_or_verify, preprocess_image_array
 
 
 def make_dummy_jpeg() -> bytes:
@@ -25,17 +25,28 @@ def make_dummy_jpeg() -> bytes:
 
 
 def test_manifests_integrity() -> None:
-    assert len(MODEL_MANIFESTS) == 6
+    assert len(MODEL_MANIFESTS) == 8
     manifest_ids = [m.id for m in MODEL_MANIFESTS]
     assert "legacy_mobilenet_v2" in manifest_ids
     assert "resnet50_finetune" in manifest_ids
+    assert "resnet18_finetune" in manifest_ids
     assert len(set(manifest_ids)) == len(manifest_ids)
 
     for m in MODEL_MANIFESTS:
         assert m.display_name.strip()
-        assert m.preprocess in {"mobilenet_v2", "resnet50", "none"}
+        assert m.preprocess in {"mobilenet_v2", "resnet50", "resnet18", "none"}
         assert m.temperature > 0
         assert 0.0 <= m.tau_low < m.tau_high <= 1.0
+
+
+def test_verify_models_preprocess_none_preserves_0_to_255_and_resnet18() -> None:
+    img = Image.new("RGB", (224, 224), (100, 150, 200))
+    arr_none = preprocess_image_array(img, "none")
+    assert arr_none.shape == (1, 224, 224, 3)
+    assert arr_none.max() > 100.0
+    arr_r18 = preprocess_image_array(img, "resnet18")
+    assert arr_r18.shape == (1, 224, 224, 3)
+    assert np.isfinite(arr_r18).all()
 
 
 def test_cached_or_verify_reads_json_cache(tmp_path: Path) -> None:

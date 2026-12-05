@@ -67,6 +67,10 @@ def preprocess_for_mode(x_rgb: np.ndarray, mode: str) -> np.ndarray:
         return tf.keras.applications.mobilenet_v2.preprocess_input(x_rgb.copy())
     if mode == "resnet50":
         return tf.keras.applications.resnet50.preprocess_input(x_rgb.copy())
+    if mode == "resnet18":
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        return ((x_rgb.astype(np.float32, copy=True) / np.float32(255.0)) - mean) / std
     if mode == "none":
         return x_rgb.astype(np.float32, copy=True)
     raise ValueError(f"Unsupported preprocess mode: {mode}")
@@ -132,9 +136,10 @@ def render_chart(summary: dict[str, Any], out_path: Path) -> None:
     )
     draw.line((40, 64, W - 40, 64), fill="#e2e8f0", width=2)
 
-    # ---------- Panel A: 3-model grouped bar chart ----------
-    ax_x0, ax_y0, ax_x1, ax_y1 = 90, 130, 700, 600
-    draw.text((40, 82), "A. So sánh Accuracy 3 mô hình khi mất / đổi màu (%)", fill="#0f172a", font=f_sub)
+    # ---------- Panel A: grouped bar chart (all models) ----------
+    ax_x0, ax_y0, ax_x1, ax_y1 = 80, 130, 740, 600
+    n_models = len(summary["models"])
+    draw.text((40, 82), f"A. So sánh Accuracy {n_models} mô hình khi mất / đổi màu (%)", fill="#0f172a", font=f_sub)
 
     for pct in (0, 20, 40, 60, 80, 100):
         y = int(ax_y1 - (pct / 100.0) * (ax_y1 - ax_y0))
@@ -145,7 +150,7 @@ def render_chart(summary: dict[str, Any], out_path: Path) -> None:
     models = summary["models"]
     colors = [("#10b981", "Ảnh màu gốc (RGB)"), ("#64748b", "Ảnh xám (Grayscale)"), ("#f59e0b", "Hoán đổi kênh (R↔B)")]
     group_w = (ax_x1 - ax_x0) / max(1, len(models))
-    bar_w = 42
+    bar_w = 34 if len(models) >= 4 else 42
 
     for idx, m in enumerate(models):
         cx = ax_x0 + group_w * (idx + 0.5)
@@ -154,7 +159,7 @@ def render_chart(summary: dict[str, Any], out_path: Path) -> None:
             m["grayscale"]["accuracy"] * 100.0,
             m["rb_swap"]["accuracy"] * 100.0,
         ]
-        offsets = [-bar_w - 6, 0, bar_w + 6]
+        offsets = [-bar_w - 4, 0, bar_w + 4]
         for val, off, (col, _) in zip(vals, offsets, colors):
             bx0 = int(cx + off - bar_w / 2)
             bx1 = int(cx + off + bar_w / 2)
@@ -167,7 +172,7 @@ def render_chart(summary: dict[str, Any], out_path: Path) -> None:
         name = m["name"]
         nw = draw.textlength(name, font=f_lbl_b)
         draw.text((cx - nw / 2, ax_y1 + 12), name, fill="#0f172a", font=f_lbl_b)
-        drop_txt = f"Xám: -{m['grayscale_drop_pp']:.1f} | R↔B: -{m['rb_swap_drop_pp']:.1f} đ.p.t"
+        drop_txt = f"Xám: -{m['grayscale_drop_pp']:.1f} | R↔B: -{m['rb_swap_drop_pp']:.1f}"
         dw = draw.textlength(drop_txt, font=f_small)
         draw.text((cx - dw / 2, ax_y1 + 36), drop_txt, fill="#475569", font=f_small)
 
@@ -240,6 +245,7 @@ def main() -> None:
     parser.add_argument("--labels", type=Path, default=project_root / "backend/models/labels.json")
     parser.add_argument("--mobilenet", type=Path, default=project_root / "backend/models/best_model.keras")
     parser.add_argument("--resnet", type=Path, default=project_root / "models/ResNet50_finetune_best.keras")
+    parser.add_argument("--resnet18", type=Path, default=project_root / "models/ResNet18_finetune_best.keras")
     parser.add_argument("--cnn", type=Path, default=project_root / "models/cnn_scratch_best.keras")
     parser.add_argument("--output-json", type=Path, default=project_root / "backend/data/color_ablation.json")
     parser.add_argument("--output-chart", type=Path, default=project_root / "backend/data/insights/color_ablation_chart.png")
@@ -255,6 +261,7 @@ def main() -> None:
     specs = [
         ("MobileNetV2", args.mobilenet, "mobilenet_v2"),
         ("ResNet50", args.resnet, "resnet50"),
+        ("ResNet18", args.resnet18, "resnet18"),
         ("CNN_Scratch", args.cnn, "none"),
     ]
 

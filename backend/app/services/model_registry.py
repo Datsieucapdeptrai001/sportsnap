@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.schemas import ModelInfo
 
 
-PreprocessMode = Literal["mobilenet_v2", "resnet50", "none"]
+PreprocessMode = Literal["mobilenet_v2", "resnet50", "resnet18", "none"]
 
 
 @dataclass(frozen=True)
@@ -27,40 +27,56 @@ class ModelSpec:
 MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="resnet50_finetune",
-        name="ResNet50 (Fine-tune · 20 môn mới)",
-        description="Tinh chỉnh ResNet50 trên bộ 20 môn mới (Kaggle Test 97.8%, Val 98.0%)",
+        name="ResNet50 (Fine-tune · 20 môn v4)",
+        description="Tinh chỉnh ResNet50 bản v4 (Kaggle Test 97.40%, Val 97.67%, Ảnh ngoài 96%)",
         model_rel_path="models/ResNet50_finetune_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="resnet50",
     ),
     ModelSpec(
         id="resnet50_head",
-        name="ResNet50 (Head · 20 môn mới)",
-        description="Huấn luyện phần đầu ResNet50 với backbone đóng băng",
+        name="ResNet50 (Head · 20 môn v4)",
+        description="Huấn luyện phần đầu ResNet50 với backbone đóng băng (v4)",
         model_rel_path="models/ResNet50_head_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="resnet50",
     ),
     ModelSpec(
+        id="resnet18_finetune",
+        name="ResNet18 (Fine-tune · 20 môn v4)",
+        description="Tinh chỉnh ResNet18 bản v4 (trọng số torchvision · Test 95.80%, Val 96.00%)",
+        model_rel_path="models/ResNet18_finetune_best.keras",
+        labels_rel_path="models/labels.json",
+        preprocess="resnet18",
+    ),
+    ModelSpec(
+        id="resnet18_head",
+        name="ResNet18 (Head · 20 môn v4)",
+        description="Huấn luyện phần đầu ResNet18 với backbone đóng băng (v4)",
+        model_rel_path="models/ResNet18_head_best.keras",
+        labels_rel_path="models/labels.json",
+        preprocess="resnet18",
+    ),
+    ModelSpec(
         id="mobilenet_v2_finetune",
-        name="MobileNetV2 (Fine-tune · 20 môn mới)",
-        description="Tinh chỉnh MobileNetV2 nhẹ trên bộ 20 môn mới",
+        name="MobileNetV2 (Fine-tune · 20 môn v4)",
+        description="Tinh chỉnh MobileNetV2 nhẹ bản v4 (Test 96.60%, Val 97.67%)",
         model_rel_path="models/MobileNetV2_finetune_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="mobilenet_v2",
     ),
     ModelSpec(
         id="mobilenet_v2_head",
-        name="MobileNetV2 (Head · 20 môn mới)",
-        description="Huấn luyện phần đầu MobileNetV2 trên bộ 20 môn mới",
+        name="MobileNetV2 (Head · 20 môn v4)",
+        description="Huấn luyện phần đầu MobileNetV2 đóng băng (v4)",
         model_rel_path="models/MobileNetV2_head_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="mobilenet_v2",
     ),
     ModelSpec(
         id="cnn_scratch",
-        name="CNN Scratch (Tự xây dựng · 20 môn mới)",
-        description="Mạng CNN tự xây dựng từ đầu (tích hợp Rescaling 1/255)",
+        name="CNN Scratch (Tự xây dựng · 20 môn v4)",
+        description="Mạng CNN tự xây dựng từ đầu bản v4 (Test 82.40%, tích hợp Rescaling 1/255)",
         model_rel_path="models/cnn_scratch_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="none",
@@ -68,7 +84,7 @@ MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ModelSpec(
         id="legacy_mobilenet_v2",
         name="MobileNetV2 (SportSnap · 20 môn chuẩn)",
-        description="Mô hình chính thức của đề tài SportSnap (MobileNetV2 Kaggle v3 · Val 98.67%, Test 96.6%)",
+        description="Mô hình triển khai mặc định SportSnap v4 (MobileNetV2 · Val 97.67%, Test 96.60%, 9.72 MB)",
         model_rel_path="backend/models/best_model.keras",
         labels_rel_path="backend/models/labels.json",
         preprocess="mobilenet_v2",

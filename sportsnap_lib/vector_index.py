@@ -101,6 +101,22 @@ class NumpyVectorIndex(VectorIndex):
             return None
         return self._vectors[pos]
 
+    def remove(self, image_id: int) -> bool:
+        """Remove all rows matching image_id from the in-memory matrix."""
+        if self._vectors is None or not self._ids:
+            return False
+        target = int(image_id)
+        keep_indices = [idx for idx, existing_id in enumerate(self._ids) if existing_id != target]
+        if len(keep_indices) == len(self._ids):
+            return False
+        if not keep_indices:
+            self._vectors = None
+            self._ids = []
+        else:
+            self._vectors = np.ascontiguousarray(self._vectors[keep_indices], dtype=np.float32)
+            self._ids = [self._ids[idx] for idx in keep_indices]
+        return True
+
     def add(self, ids: list[int], vectors: NDArray[np.floating]) -> None:
         if not ids:
             return

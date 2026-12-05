@@ -1,8 +1,8 @@
 """API routes for listing, switching, and comparing available models."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.api.scan import read_image
@@ -101,13 +101,23 @@ async def select_model(request: Request, body: SelectModelRequest) -> SelectMode
     return SelectModelResponse(active_model_id=spec.id, model=info)
 
 
+PRIMARY_COMPARE_ORDER: tuple[str, ...] = (
+    "legacy_mobilenet_v2",
+    "resnet50_finetune",
+    "resnet18_finetune",
+    "cnn_scratch",
+)
+
+
 @router.post(
     "/models/compare",
     response_model=ModelComparisonResponse,
     responses={status: {"model": ErrorResponse} for status in (400, 403, 413, 415, 422, 500, 503)},
 )
 async def compare_models(
-    request: Request, file: Annotated[UploadFile, File()]
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    scope: Annotated[Literal["all", "primary"], Query()] = "all",
 ) -> ModelComparisonResponse:
     require_dev_token(request)
     try:
@@ -116,6 +126,12 @@ async def compare_models(
         available = list_available_models(config, getattr(request.app.state, "active_model_id", None))
         if not available:
             raise APIError(503, "model_not_loaded", "Không có mô hình nào sẵn sàng để so sánh.")
+        if scope == "primary":
+            by_id = {info.id: info for info in available}
+            selected = [by_id[mid] for mid in PRIMARY_COMPARE_ORDER if mid in by_id]
+            if not selected:
+                selected = available
+            available = selected
 
         def _compare() -> list[ModelComparisonItem]:
             results: list[ModelComparisonItem] = []

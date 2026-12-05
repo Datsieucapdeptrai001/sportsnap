@@ -81,13 +81,18 @@ test('analysis renders null as a dash and preserves measured zero', () => {
   assert.equal(metric(null, true), '—')
   assert.equal(metric(0), '0')
   assert.match(metric(0.99, true), /99/)
-  assert.deepEqual(data.models.map((model) => model.name).sort(), ['CNN_Scratch', 'MobileNetV2', 'ResNet50'])
+  assert.deepEqual(data.models.map((model) => model.name).sort(), ['CNN_Scratch', 'MobileNetV2', 'ResNet18', 'ResNet50'])
   for (const model of data.models) {
-    assert.equal(metric(model.latency_ms), '—')
-    assert.equal(metric(model.size_mb), '—')
-    assert.equal(metric(model.params_m), '—')
-    if (model.name !== data.selected_model) assert.equal(metric(model.macro_f1), '—')
+    assert.equal(typeof model.accuracy, 'number')
+    assert.equal(typeof model.val_accuracy, 'number')
+    assert.equal(typeof model.macro_f1, 'number')
+    assert.equal(typeof model.latency_ms, 'number')
+    assert.equal(typeof model.size_mb, 'number')
+    assert.equal(typeof model.params_m, 'number')
   }
+  assert.equal(data.gradcam_gallery.length, 12)
+  assert.deepEqual(Object.keys(data.model_splits).sort(), ['CNN_Scratch', 'MobileNetV2', 'ResNet18', 'ResNet50'])
+  assert.equal(data.color_ablation.n_test, 500)
 })
 
 test('heatmap counts and color intensity reflect the selected split only', () => {

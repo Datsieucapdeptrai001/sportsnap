@@ -132,3 +132,84 @@ def test_models_list_select_and_compare(tmp_path: Path, monkeypatch: pytest.Monk
             "cnn_scratch": "boxing",
             "legacy_mobilenet_v2": "golf",
         }
+
+
+@pytest.mark.parametrize("dev_token", [None, "", "   "])
+def test_models_open_demo_when_dev_token_unset_or_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dev_token: str | None,
+) -> None:
+    (tmp_path / "models").mkdir(parents=True)
+    (tmp_path / "backend" / "models").mkdir(parents=True)
+    (tmp_path / "frontend" / "dist").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "insights").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "experiments.json").write_text("{}", encoding="utf-8")
+
+    new_labels = ["archery", "boxing"]
+    old_labels = ["football", "golf"]
+    (tmp_path / "models" / "labels.json").write_text(json.dumps(new_labels), encoding="utf-8")
+    (tmp_path / "backend" / "models" / "labels.json").write_text(json.dumps(old_labels), encoding="utf-8")
+    (tmp_path / "models" / "ResNet50_finetune_best.keras").write_bytes(b"resnet")
+    (tmp_path / "models" / "cnn_scratch_best.keras").write_bytes(b"cnn")
+    (tmp_path / "backend" / "models" / "best_model.keras").write_bytes(b"legacy")
+
+    def fake_loader(path: Path) -> object:
+        name = path.name
+        if "ResNet50" in name:
+            return SimpleNamespace(
+                output_shape=(None, 2),
+                predict=Mock(return_value=np.array([[0.9, 0.1]], dtype=np.float32)),
+            )
+        if "cnn_scratch" in name:
+            return SimpleNamespace(
+                output_shape=(None, 2),
+                predict=Mock(return_value=np.array([[0.3, 0.7]], dtype=np.float32)),
+            )
+        return SimpleNamespace(
+            output_shape=(None, 2),
+            predict=Mock(return_value=np.array([[0.2, 0.8]], dtype=np.float32)),
+        )
+
+    monkeypatch.setattr("app.main.load_keras_model", fake_loader)
+    settings = Settings(
+        _env_file=None,
+        BASE_DIR=tmp_path,
+        MODEL_PATH=Path("backend/models/best_model.keras"),
+        LABELS_PATH=Path("backend/models/labels.json"),
+        PREPROCESS="mobilenet_v2",
+        DEV_TOKEN=dev_token,
+    )
+
+    with TestClient(create_app(settings)) as client:
+        listed = client.get("/api/models")
+        assert listed.status_code == 200
+        assert [m["id"] for m in listed.json()["models"]] == [
+            "resnet50_finetune",
+            "cnn_scratch",
+            "legacy_mobilenet_v2",
+        ]
+
+        selected = client.post("/api/models/select", json={"model_id": "resnet50_finetune"})
+        assert selected.status_code == 200
+        assert selected.json()["active_model_id"] == "resnet50_finetune"
+        assert client.get("/api/health").json()["preprocess"] == "resnet50"
+        assert client.get("/api/classes").json()["classes"] == new_labels
+
+        compared = client.post(
+            "/api/models/compare",
+            files={"file": ("sample.jpg", make_image_bytes(), "image/jpeg")},
+        )
+        assert compared.status_code == 200
+        assert len(compared.json()["results"]) == 3
+
+        primary_compared = client.post(
+            "/api/models/compare?scope=primary",
+            files={"file": ("sample.jpg", make_image_bytes(), "image/jpeg")},
+        )
+        assert primary_compared.status_code == 200
+        assert [entry["id"] for entry in primary_compared.json()["results"]] == [
+            "legacy_mobilenet_v2",
+            "resnet50_finetune",
+            "cnn_scratch",
+        ]

@@ -54,18 +54,36 @@ export function getCropOverlay(
   }
 }
 
-function captureFrame(video: HTMLVideoElement): HTMLCanvasElement {
+export type CameraCaptureMode = 'square' | 'full'
+
+function captureFrame(video: HTMLVideoElement, captureMode: CameraCaptureMode = 'square'): HTMLCanvasElement {
   // Use intrinsic video pixels; CSS preview dimensions and transforms do not apply.
-  const { x: sx, y: sy, size: side } = centerCrop(video.videoWidth, video.videoHeight)
+  const vw = video.videoWidth
+  const vh = video.videoHeight
   const canvas = document.createElement('canvas')
-  canvas.width = FRAME_SIDE
-  canvas.height = FRAME_SIDE
+  let sx = 0
+  let sy = 0
+  let sw = vw
+  let sh = vh
+  if (captureMode === 'square') {
+    const crop = centerCrop(vw, vh)
+    sx = crop.x
+    sy = crop.y
+    sw = crop.size
+    sh = crop.size
+    canvas.width = FRAME_SIDE
+    canvas.height = FRAME_SIDE
+  } else {
+    const scale = Math.min(1, FRAME_SIDE / Math.max(vw, vh))
+    canvas.width = Math.max(1, Math.round(vw * scale))
+    canvas.height = Math.max(1, Math.round(vh * scale))
+  }
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Không thể chụp khung hình trên trình duyệt này. Vui lòng chọn ảnh từ thư viện.')
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = 'high'
   try {
-    context.drawImage(video, sx, sy, side, side, 0, 0, FRAME_SIDE, FRAME_SIDE)
+    context.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
   } catch (error) {
     throw new Error('Không thể đọc khung hình từ camera. Vui lòng mở lại camera hoặc chọn ảnh từ thư viện.', { cause: error })
   }
@@ -118,7 +136,10 @@ function wait(signal: AbortSignal, milliseconds: number): Promise<void> {
 }
 
 export async function captureFrames(
-  video: HTMLVideoElement, signal: AbortSignal, onProgress: (count: number) => void,
+  video: HTMLVideoElement,
+  signal: AbortSignal,
+  onProgress: (count: number) => void,
+  captureMode: CameraCaptureMode = 'square',
 ): Promise<Blob[]> {
   signal.throwIfAborted()
   // Wait up to five seconds for decoded video pixels, then discard early frames
@@ -134,7 +155,7 @@ export async function captureFrames(
     if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       throw new Error('Camera chưa có hình ảnh. Vui lòng đợi hoặc mở lại camera.')
     }
-    frames.push(captureFrame(video))
+    frames.push(captureFrame(video, captureMode))
     onProgress(index + 1)
     if (index < 3) await wait(signal, 300)
   }

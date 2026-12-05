@@ -31,7 +31,7 @@ def build_gradcam_graph(model: Any) -> tuple[Any, Any]:
     if bases:
         base = bases[-1]
         target = None
-        for layer_name in ("out_relu", "conv5_block3_out"):
+        for layer_name in ("out_relu", "conv5_block3_out", "layer4_1_out"):
             try:
                 target = base.get_layer(layer_name)
                 break

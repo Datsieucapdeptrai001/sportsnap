@@ -65,9 +65,39 @@ def file_sha256(path: Path) -> str:
 def ensure_initial_version(
     conn: sqlite3.Connection, settings: LibrarySettings
 ) -> ModelVersionRecord:
-    """Register v1 from the read-only source model if the registry is empty."""
+    """Register v1 from the read-only source model if empty, or resync v1 on label mismatch."""
     existing = get_active_version(conn)
     if existing is not None:
+        if (
+            existing.version == "v1"
+            and settings.source_model_path.is_file()
+            and settings.source_labels_path.is_file()
+            and existing.labels_path.is_file()
+        ):
+            try:
+                reg_labels = json.loads(existing.labels_path.read_text(encoding="utf-8"))
+                src_labels = json.loads(settings.source_labels_path.read_text(encoding="utf-8"))
+                if reg_labels != src_labels:
+                    shutil.copy2(settings.source_model_path, existing.checkpoint_path)
+                    shutil.copy2(settings.source_labels_path, existing.labels_path)
+                    metrics = {
+                        "source_model": settings.source_model_path.name,
+                        "source_sha256": file_sha256(settings.source_model_path),
+                        "status": "active",
+                        "resynced_on_label_mismatch": True,
+                    }
+                    return update_version_in_place(
+                        conn,
+                        version="v1",
+                        train_set_hash=None,
+                        n_corrections_used=0,
+                        metrics=metrics,
+                        temperature=1.0,
+                        tau_high=None,
+                        tau_low=None,
+                    )
+            except Exception:
+                pass
         return existing
 
     any_row = conn.execute("SELECT * FROM model_versions LIMIT 1").fetchone()

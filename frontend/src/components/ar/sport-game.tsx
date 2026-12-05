@@ -1,13 +1,63 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, RotateCcw, Sparkles, SwitchCamera, Trophy, Volume2, VolumeX } from 'lucide-react'
+import { Camera, RotateCcw, Shuffle, Sparkles, SwitchCamera, Trophy, Volume2, VolumeX } from 'lucide-react'
 import {
-  SHOOT_ATTEMPTS, SHOOT_FLIGHT_MS, TARGET_Y, TIMING_ATTEMPTS,
-  aimArcPoints, getSportGame, highJumpBarHeight, isBlockedByKeeper, keeperX, landingFromSwipe,
-  markerPos, mashScore, mashSnapshot, shootPoints, streakBonus, targetX, timingGrade, timingPoints, zoneAfterStreak,
-  type Point, type SportGameConfig, type TargetKind,
+  RALLY_ATTEMPTS,
+  SHOOT_ATTEMPTS,
+  SHOOT_FLIGHT_MS,
+  TARGET_Y,
+  TIMING_ATTEMPTS,
+  archeryLandingFromGesture,
+  archeryWindOffset,
+  evaluateReflexTap,
+  evaluateSteerPass,
+  evaluateTennisReturn,
+  fieldHockeyBackboardBonus,
+  footballKickYardage,
+  generateSteerCourse,
+  getSportGame,
+  golfGreenSlope,
+  highJumpBarHeight,
+  hockeyCornerBonus,
+  isBlockedByKeeper,
+  keeperX,
+  landingFromSwipe,
+  normalizeGameLabel,
+  shootPoints,
+  spawnReflexPad,
+  steerMove,
+  streakBonus,
+  swimStrokeAdvance,
+  targetX,
+  tennisCourtTarget,
+  timingGrade,
+  timingLoopPos,
+  timingPoints,
+  zoneAfterStreak,
+  type Point,
+  type ReflexPad,
+  type SportGameConfig,
+  type SteerHazard,
+  type TennisTarget,
 } from '../../lib/interactive-ar/games'
 import { soundEngine } from '../../lib/interactive-ar/sound-effects'
 import { Button } from '../ui/button'
+import {
+  drawArcheryScene,
+  drawHighJumpScene,
+  drawRallyScene,
+  drawReflexScene,
+  drawRhythmScene,
+  drawRoundStrip,
+  drawShootSportForeground,
+  drawSteerScene,
+  drawText,
+  drawTimingSportAction,
+  type ActionAnim,
+  type PinnedArrow,
+  type RoundRecord,
+  type ShotFlight,
+  type SwipeTrace,
+} from './sport-scenes'
 import { useCameraBackground } from './use-camera-background'
 
 type Phase = 'ready' | 'playing' | 'over'
@@ -15,24 +65,48 @@ type Phase = 'ready' | 'playing' | 'over'
 interface Fx { text: string; x: number; y: number; born: number; color: string }
 interface Particle { x: number; y: number; vx: number; vy: number; color: string; size: number; born: number; life: number }
 interface Ring { x: number; y: number; color: string; born: number }
-interface Shot { landing: Point; start: number }
-interface Round { center: number; zone: number; start: number; frozenUntil: number; frozenPos: number }
+interface TimingRound { center: number; zone: number; start: number; frozenUntil: number; frozenPos: number }
+
 interface Runtime {
   phase: Phase
   score: number
   streak: number
   left: number
   startedAt: number
-  swipe: { x: number; y: number; t: number; curX: number; curY: number } | null
-  shot: Shot | null
-  round: Round
-  taps: number
+  lastFrameAt: number
+  swipe: SwipeTrace | null
+  shot: ShotFlight | null
+  timing: TimingRound
+  // Steer state
+  playerX: number
+  steerTargetX: number
+  hazards: SteerHazard[]
+  // Rally state
+  rallyTarget: TennisTarget
+  rallyPhase: number
+  rallyReturnAnim: number
+  rallyHitPoint: Point
+  // Reflex state
+  activePad: ReflexPad | null
+  padTimer: number
+  padSpawnWait: number
+  padSeq: number
+  koMeter: number
+  // Rhythm state
+  playerProgress: number
+  rivalProgress: number
+  lastHand: 'left' | 'right' | null
+  flipUsed: boolean
+  // Common feedback & FX
   overAt: number | null
   result: 'win' | 'lose' | null
   lastHudAt: number
   fx: Fx[]
   particles: Particle[]
   rings: Ring[]
+  roundHistory: RoundRecord[]
+  pinnedArrows: PinnedArrow[]
+  lastAction: ActionAnim | null
 }
 
 interface Hud {
@@ -46,24 +120,52 @@ interface Hud {
   best: number
 }
 
-const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'
-const TEXT_FONT = 'system-ui,-apple-system,"Segoe UI",sans-serif'
-const KEEPER_SPORTS = new Set(['hockey', 'field hockey', 'polo', 'soccer'])
-
-function createRuntime(cfg: SportGameConfig): Runtime {
-  return {
-    phase: 'ready', score: 0, streak: 0,
-    left: cfg.mode === 'shoot' ? SHOOT_ATTEMPTS : cfg.mode === 'timing' ? TIMING_ATTEMPTS : 1,
-    startedAt: 0, swipe: null, shot: null,
-    round: { center: 0.5, zone: cfg.zone ?? 0.2, start: 0, frozenUntil: 0, frozenPos: 0 },
-    taps: 0, overAt: null, result: null, lastHudAt: 0, fx: [], particles: [], rings: [],
-  }
+function createTimingRound(cfg: SportGameConfig, streak: number, now: number): TimingRound {
+  const zone = zoneAfterStreak(cfg.zone ?? 0.22, streak)
+  return { center: cfg.sweetCenter ?? 0.78, zone, start: now, frozenUntil: 0, frozenPos: 0 }
 }
 
-function newRound(cfg: SportGameConfig, streak: number, now: number): Round {
-  const zone = zoneAfterStreak(cfg.zone ?? 0.2, streak)
-  const lo = zone / 2 + 0.05
-  return { center: lo + Math.random() * (1 - 2 * lo), zone, start: now, frozenUntil: 0, frozenPos: 0 }
+function createRuntime(cfg: SportGameConfig, sport: string, now = 0): Runtime {
+  const initialLeft =
+    cfg.mode === 'shoot' ? SHOOT_ATTEMPTS :
+    cfg.mode === 'timing' ? TIMING_ATTEMPTS :
+    cfg.mode === 'rally' ? RALLY_ATTEMPTS : 1
+  return {
+    phase: 'ready',
+    score: 0,
+    streak: 0,
+    left: initialLeft,
+    startedAt: now,
+    lastFrameAt: now,
+    swipe: null,
+    shot: null,
+    timing: createTimingRound(cfg, 0, now),
+    playerX: 0.5,
+    steerTargetX: 0.5,
+    hazards: cfg.mode === 'steer' ? generateSteerCourse(sport) : [],
+    rallyTarget: tennisCourtTarget(0),
+    rallyPhase: 0,
+    rallyReturnAnim: 0,
+    rallyHitPoint: { x: 0.5, y: 0.72 },
+    activePad: cfg.mode === 'reflex' ? spawnReflexPad(sport, 0) : null,
+    padTimer: cfg.mode === 'reflex' ? 1.45 : 0,
+    padSpawnWait: 0,
+    padSeq: 1,
+    koMeter: 0,
+    playerProgress: 0,
+    rivalProgress: 0,
+    lastHand: null,
+    flipUsed: false,
+    overAt: null,
+    result: null,
+    lastHudAt: 0,
+    fx: [],
+    particles: [],
+    rings: [],
+    roundHistory: [],
+    pinnedArrows: [],
+    lastAction: null,
+  }
 }
 
 const bestKey = (label: string) => `sportsnap.ar-best.${label}`
@@ -81,138 +183,26 @@ function writeBest(label: string, value: number): void {
   try {
     globalThis.localStorage?.setItem(bestKey(label), String(value))
   } catch {
-    // Storage can be blocked; the in-memory best is still shown.
+    // Ignore storage block errors
   }
 }
 
-// ------------------------------------------------------------------ drawing
-
-function emoji(ctx: CanvasRenderingContext2D, ch: string, x: number, y: number, size: number, rotation = 0): void {
-  ctx.save()
-  ctx.translate(x, y)
-  if (rotation !== 0) ctx.rotate(rotation)
-  ctx.font = `${Math.round(size)}px ${EMOJI_FONT}`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(ch, 0, 0)
-  ctx.restore()
-}
-
-function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color = '#fff', align: CanvasTextAlign = 'center'): void {
-  ctx.font = `600 ${Math.round(size)}px ${TEXT_FONT}`
-  ctx.textAlign = align
-  ctx.textBaseline = 'middle'
-  ctx.fillStyle = color
-  ctx.fillText(text, x, y)
-}
-
-function drawCourtBackdrop(ctx: CanvasRenderingContext2D, sport: string, width: number, height: number, now: number): void {
-  ctx.save()
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)'
-  ctx.lineWidth = 2
-  if (sport === 'swimming' || sport === 'canoe slamon') {
-    for (let i = 0; i < 4; i += 1) {
-      const y = height * (0.28 + i * 0.16)
-      ctx.beginPath()
-      for (let x = 0; x <= width; x += 24) {
-        const wy = y + Math.sin(x * 0.03 + now * 0.004 + i) * 4
-        if (x === 0) ctx.moveTo(x, wy)
-        else ctx.lineTo(x, wy)
-      }
-      ctx.stroke()
-    }
-  } else if (sport === 'formula 1 racing') {
-    const offset = (now * 0.18) % 48
-    for (let y = offset; y < height; y += 48) {
-      ctx.beginPath(); ctx.moveTo(width * 0.5, y); ctx.lineTo(width * 0.5, y + 22); ctx.stroke()
-    }
-  } else if (sport === 'boxing' || sport === 'olympic wrestling') {
-    for (let i = 0; i < 3; i += 1) {
-      const y = height * (0.24 + i * 0.08)
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke()
-    }
-  } else if (sport === 'soccer' || sport === 'field hockey' || sport === 'hockey') {
-    ctx.strokeRect(width * 0.12, height * 0.18, width * 0.76, height * 0.54)
-    ctx.beginPath(); ctx.arc(width * 0.5, height * 0.72, width * 0.14, Math.PI, 0); ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function drawTarget(ctx: CanvasRenderingContext2D, kind: TargetKind, cx: number, cy: number, r: number): void {
-  ctx.save()
-  ctx.lineCap = 'round'
-  ctx.lineWidth = Math.max(3, r * 0.08)
-  if (kind === 'goal') {
-    const w = r * 2
-    const h = r * 1.2
-    ctx.fillStyle = 'rgba(255,255,255,0.14)'
-    ctx.fillRect(cx - w / 2, cy - h / 2, w, h)
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)'
-    ctx.lineWidth = 1
-    for (let i = 1; i < 8; i++) {
-      ctx.beginPath(); ctx.moveTo(cx - w / 2 + (w * i) / 8, cy - h / 2); ctx.lineTo(cx - w / 2 + (w * i) / 8, cy + h / 2); ctx.stroke()
-    }
-    for (let i = 1; i < 4; i++) {
-      ctx.beginPath(); ctx.moveTo(cx - w / 2, cy - h / 2 + (h * i) / 4); ctx.lineTo(cx + w / 2, cy - h / 2 + (h * i) / 4); ctx.stroke()
-    }
-    ctx.strokeStyle = '#fff'
-    ctx.lineWidth = Math.max(3, r * 0.08)
-    ctx.strokeRect(cx - w / 2, cy - h / 2, w, h)
-  } else if (kind === 'uprights') {
-    ctx.strokeStyle = '#fde047'
-    ctx.beginPath()
-    ctx.moveTo(cx - r, cy - r * 1.1); ctx.lineTo(cx - r, cy + r * 0.5)
-    ctx.lineTo(cx + r, cy + r * 0.5); ctx.lineTo(cx + r, cy - r * 1.1)
-    ctx.moveTo(cx, cy + r * 0.5); ctx.lineTo(cx, cy + r * 1.3)
-    ctx.stroke()
-  } else if (kind === 'bullseye') {
-    const colors = ['#ffffff', '#ef4444', '#ffffff', '#ef4444']
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath(); ctx.arc(cx, cy, r * (1 - i * 0.25), 0, Math.PI * 2)
-      ctx.fillStyle = colors[i]; ctx.fill()
-    }
-    ctx.beginPath(); ctx.arc(cx, cy, r * 0.1, 0, Math.PI * 2); ctx.fillStyle = '#fde047'; ctx.fill()
-  } else if (kind === 'hole') {
-    ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.42, 0, 0, Math.PI * 2)
-    ctx.fillStyle = '#0b0f19'; ctx.fill()
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.stroke()
-    emoji(ctx, '⛳', cx + r * 0.2, cy - r * 1.1, r * 1.5)
-  } else {
-    const w = r * 2
-    const h = r * 1.3
-    ctx.fillStyle = 'rgba(34,197,94,0.35)'
-    ctx.fillRect(cx - w / 2, cy - h / 2, w, h)
-    ctx.strokeStyle = '#fff'
-    ctx.strokeRect(cx - w / 2, cy - h / 2, w, h)
-    ctx.beginPath(); ctx.moveTo(cx - r * 0.3, cy - r * 0.3); ctx.lineTo(cx + r * 0.3, cy + r * 0.3)
-    ctx.moveTo(cx + r * 0.3, cy - r * 0.3); ctx.lineTo(cx - r * 0.3, cy + r * 0.3); ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: number, color: string): void {
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'
-  ctx.fillRect(x, y, w, h)
-  ctx.fillStyle = color
-  ctx.fillRect(x, y, w * Math.max(0, Math.min(1, fill)), h)
-  ctx.strokeStyle = 'rgba(255,255,255,0.6)'
-  ctx.lineWidth = 1.5
-  ctx.strokeRect(x, y, w, h)
-}
-
-// -------------------------------------------------------------------- view
-
-function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
+function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name: string; onTryAnotherSport?: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const rtRef = useRef<Runtime>(createRuntime(cfg))
+  const rtRef = useRef<Runtime>(createRuntime(cfg, name))
   const soundRef = useRef(true)
   const camera = useCameraBackground(videoRef)
   const [soundOn, setSoundOn] = useState(true)
   const [hud, setHud] = useState<Hud>(() => ({
-    phase: 'ready', score: 0, streak: 0,
-    left: cfg.mode === 'mash' ? 1 : cfg.mode === 'shoot' ? SHOOT_ATTEMPTS : TIMING_ATTEMPTS,
-    secondsLeft: cfg.seconds ?? 0, message: cfg.hint, result: null, best: readBest(name),
+    phase: 'ready',
+    score: 0,
+    streak: 0,
+    left: cfg.mode === 'shoot' ? SHOOT_ATTEMPTS : cfg.mode === 'timing' ? TIMING_ATTEMPTS : cfg.mode === 'rally' ? RALLY_ATTEMPTS : 1,
+    secondsLeft: cfg.seconds ?? 0,
+    message: cfg.hint,
+    result: null,
+    best: readBest(name),
   }))
 
   const emit = useCallback((patch: Partial<Hud>) => setHud((previous) => ({ ...previous, ...patch })), [])
@@ -232,16 +222,19 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
 
   const start = useCallback(() => {
     const now = performance.now()
-    const rt = createRuntime(cfg)
+    const rt = createRuntime(cfg, name, now)
     rt.phase = 'playing'
-    rt.startedAt = cfg.mode === 'mash' ? now + 700 : now
-    if (cfg.mode === 'timing') rt.round = newRound(cfg, 0, now)
     rtRef.current = rt
     emit({
-      phase: 'playing', score: 0, streak: 0, left: rt.left, secondsLeft: cfg.seconds ?? 0,
-      message: cfg.mode === 'mash' ? 'Sẵn sàng… chạm liên tục!' : cfg.hint, result: null,
+      phase: 'playing',
+      score: 0,
+      streak: 0,
+      left: rt.left,
+      secondsLeft: cfg.seconds ?? 0,
+      message: cfg.hint,
+      result: null,
     })
-  }, [cfg, emit])
+  }, [cfg, emit, name])
 
   function toggleSound() {
     soundRef.current = !soundRef.current
@@ -254,7 +247,8 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
         ;(window as unknown as { __SPORTSNAP_AR__?: () => unknown }).__SPORTSNAP_AR__ = () => {
           const rt = rtRef.current
           const now = performance.now()
-          const base = {
+          const nextHazard = rt.hazards.find((h) => !h.passed && h.z < 0.86)
+          return {
             label: name,
             mode: cfg.mode,
             phase: rt.phase,
@@ -262,16 +256,48 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
             streak: rt.streak,
             left: rt.left,
             result: rt.result,
+            winScore: cfg.winScore ?? 10,
             best: readBest(name),
+            ...(cfg.mode === 'timing'
+              ? {
+                  markerPos: rt.timing.frozenUntil > now
+                    ? rt.timing.frozenPos
+                    : timingLoopPos((now - rt.timing.start) / 1000, cfg.sweepSpeed ?? 0.56),
+                  zoneCenter: rt.timing.center,
+                  zoneWidth: rt.timing.zone,
+                }
+              : {}),
+            ...(cfg.mode === 'shoot'
+              ? (() => {
+                  const arrivalSec = (now + SHOOT_FLIGHT_MS) / 1000
+                  const txArr = targetX(arrivalSec, cfg.targetSpeed ?? 0)
+                  const rad = cfg.targetRadius ?? 0.17
+                  const kxArr = cfg.hasKeeper ? keeperX(arrivalSec, txArr, rad) : -1
+                  const openAimX = cfg.hasKeeper ? (kxArr >= txArr ? txArr - rad * 0.55 : txArr + rad * 0.55) : txArr
+                  return { targetX: txArr, targetY: TARGET_Y, openAimX }
+                })()
+              : {}),
+            ...(cfg.mode === 'steer'
+              ? {
+                  playerX: rt.playerX,
+                  nextHazard: nextHazard ? { x: nextHazard.x, z: nextHazard.z, kind: nextHazard.kind, safeX: nextHazard.safeX } : null,
+                }
+              : {}),
+            ...(cfg.mode === 'rally'
+              ? { rallyTarget: rt.rallyTarget, rallyPhase: rt.rallyPhase, returning: rt.rallyReturnAnim > 0 }
+              : {}),
+            ...(cfg.mode === 'reflex'
+              ? { activePad: rt.activePad, koMeter: rt.koMeter }
+              : {}),
+            ...(cfg.mode === 'rhythm'
+              ? {
+                  playerProgress: rt.playerProgress,
+                  rivalProgress: rt.rivalProgress,
+                  nextHand: rt.lastHand === 'left' ? 'right' : 'left',
+                  inFlipWindow: !rt.flipUsed && rt.playerProgress >= 0.42 && rt.playerProgress <= 0.62,
+                }
+              : {}),
           }
-          if (cfg.mode === 'timing') {
-            const pos = rt.round.frozenUntil > now ? rt.round.frozenPos : markerPos((now - rt.round.start) / 1000, cfg.sweepSpeed ?? 0.8)
-            return { ...base, markerPos: pos, zoneCenter: rt.round.center, zoneWidth: rt.round.zone }
-          }
-          if (cfg.mode === 'shoot') {
-            return { ...base, targetX: targetX(now / 1000, cfg.targetSpeed ?? 0), targetY: TARGET_Y }
-          }
-          return base
         }
         return () => {
           delete (window as unknown as Record<string, unknown>).__SPORTSNAP_AR__
@@ -285,7 +311,7 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const hasKeeper = cfg.mode === 'shoot' && KEEPER_SPORTS.has(name)
+    const hasKeeper = Boolean(cfg.hasKeeper)
     let width = 0
     let height = 0
     let raf = 0
@@ -304,7 +330,8 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
 
     const play = (kind: 'hit' | 'miss' | 'tap') => {
       if (!soundRef.current) return
-      if (kind === 'hit') { soundEngine.playSwish(); soundEngine.playCheer() } else if (kind === 'miss') soundEngine.playBounce()
+      if (kind === 'hit') { soundEngine.playSwish(); soundEngine.playCheer() }
+      else if (kind === 'miss') soundEngine.playBounce()
     }
 
     const addFx = (text: string, x: number, y: number, color: string, now: number) => {
@@ -330,27 +357,172 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       }
     }
 
-    const scheduleEnd = (now: number) => { rtRef.current.overAt = now + 900 }
+    const scheduleEnd = (now: number) => { rtRef.current.overAt = now + 850 }
 
-    // ---- inputs
+    function triggerTiming(now: number) {
+      const rt = rtRef.current
+      if (rt.overAt || now < rt.timing.frozenUntil || rt.left <= 0) return
+      const pos = timingLoopPos((now - rt.timing.start) / 1000, cfg.sweepSpeed ?? 0.56)
+      const grade = timingGrade(pos, rt.timing.center, rt.timing.zone)
+      const base = timingPoints(grade)
+      const prevStreak = rt.streak
+      rt.streak = base > 0 ? rt.streak + 1 : 0
+      const points = base > 0 ? base + streakBonus(rt.streak) : 0
+      rt.score += points
+      rt.left -= 1
+      rt.timing.frozenUntil = now + 720
+      rt.timing.frozenPos = pos
+      rt.roundHistory.push({ points, hit: base > 0, grade })
+      rt.lastAction = { grade, at: now, points, pos, barHeight: highJumpBarHeight(prevStreak) }
+      const color = grade === 'miss' ? '#fca5a5' : grade === 'perfect' ? '#fde047' : '#86efac'
+      const fxText = name === 'high jump'
+        ? (grade === 'miss' ? 'RƠI XÀ! ✕' : `QUA XÀ ${highJumpBarHeight(rt.streak - 1).toFixed(2)}m! +${points}`)
+        : name === 'baseball'
+          ? (grade === 'perfect' ? `HOME RUN! +${points}` : grade === 'good' ? `BASE HIT +${points}` : 'STRIKE!')
+          : (grade === 'perfect' ? `HOÀN HẢO +${points}` : grade === 'good' ? `TỐT +${points}` : 'TRƯỢT')
+      addFx(fxText, width / 2, height * 0.45, color, now)
+      if (grade !== 'miss') spawnBurst(width * 0.5, height * 0.5, color, now, grade === 'perfect' ? 24 : 12)
+      play(grade === 'miss' ? 'miss' : 'hit')
+      soundEngine.triggerHaptic(grade === 'miss' ? 'medium' : 'success')
+      emit({
+        score: rt.score,
+        streak: rt.streak,
+        left: rt.left,
+        message: grade === 'miss' ? 'Lệch nhịp một chút! Canh lại nhé.' : grade === 'perfect' ? 'Chuẩn hoàn hảo! 🎉' : 'Tốt lắm!',
+      })
+      if (rt.left <= 0) scheduleEnd(now)
+    }
+
+    function triggerRallyTap(normX: number, normY: number, now: number) {
+      const rt = rtRef.current
+      if (rt.overAt || rt.rallyReturnAnim > 0 || rt.left <= 0) return
+      const res = evaluateTennisReturn(normX, normY, rt.rallyTarget.x, rt.rallyTarget.y, rt.rallyPhase)
+      rt.left -= 1
+      rt.streak = res.points > 0 ? rt.streak + 1 : 0
+      const earned = res.points > 0 ? res.points + streakBonus(rt.streak) : 0
+      rt.score += earned
+      rt.roundHistory.push({ points: earned, hit: earned > 0 })
+      const fxColor = res.grade === 'winner' ? '#fde047' : res.grade === 'rally' ? '#86efac' : '#fca5a5'
+      addFx(earned > 0 ? `${res.feedback}` : 'TRƯỢT!', normX * width, normY * height, fxColor, now)
+      if (earned > 0) {
+        rt.rallyReturnAnim = 0.01
+        rt.rallyHitPoint = { x: normX, y: normY }
+        spawnBurst(rt.rallyTarget.x * width, rt.rallyTarget.y * height, fxColor, now, res.grade === 'winner' ? 22 : 12)
+      } else {
+        rt.rallyPhase = 0
+        rt.rallyTarget = tennisCourtTarget(RALLY_ATTEMPTS - rt.left)
+      }
+      play(earned > 0 ? 'hit' : 'miss')
+      soundEngine.triggerHaptic(earned > 0 ? 'success' : 'medium')
+      emit({
+        score: rt.score,
+        streak: rt.streak,
+        left: rt.left,
+        message: earned > 0 ? `${res.feedback}${rt.streak > 1 ? ` · Chuỗi ${rt.streak}🔥` : ''}` : 'Chờ bóng nảy tới vòng xanh rồi chạm nhé!',
+      })
+      if (rt.left <= 0) scheduleEnd(now)
+    }
+
+    function triggerReflexTap(normX: number, normY: number, now: number) {
+      const rt = rtRef.current
+      if (!rt.activePad || rt.overAt) return
+      const res = evaluateReflexTap(rt.activePad, normX, normY)
+      const px = rt.activePad.x * width
+      const py = rt.activePad.y * height
+      if (res.hit) {
+        rt.streak += 1
+        rt.score += res.points
+        rt.koMeter = Math.min(100, rt.koMeter + res.meterGain)
+        spawnBurst(px, py, res.points >= 4 ? '#facc15' : '#34d399', now, 18)
+        addFx(res.feedback, px, py - 12, '#fde047', now)
+        play('hit')
+        soundEngine.triggerHaptic('success')
+        rt.activePad = null
+        rt.padSpawnWait = 0.16
+        if (rt.koMeter >= 100) {
+          rt.score += 5
+          addFx(name === 'boxing' ? '🥊 K.O.!! +5' : '🏆 STEP-OUT! +5', width * 0.5, height * 0.34, '#fde047', now)
+          finish('win', rt.score)
+          return
+        }
+        emit({ score: rt.score, streak: rt.streak, message: `${res.feedback}` })
+      } else if (res.blocked) {
+        rt.streak = 0
+        addFx(res.feedback, px, py - 12, '#cbd5e1', now)
+        play('miss')
+        emit({ streak: 0, message: 'Đối thủ đang che chắn — đợi sơ hở!' })
+      } else {
+        rt.streak = 0
+        addFx(res.feedback, normX * width, normY * height, '#fca5a5', now)
+        play('miss')
+      }
+    }
+
+    function triggerSwimStroke(side: 'left' | 'right', isFlipAction: boolean, now: number) {
+      const rt = rtRef.current
+      if (rt.overAt) return
+      const flipReady = !rt.flipUsed && rt.playerProgress >= 0.42 && rt.playerProgress <= 0.62
+      const res = swimStrokeAdvance(rt.lastHand, side, rt.playerProgress, flipReady, isFlipAction)
+      rt.lastHand = side
+      if (res.flipTurnBonus) rt.flipUsed = true
+      rt.playerProgress = Math.min(1, rt.playerProgress + res.gain)
+      rt.streak = res.alternated ? rt.streak + 1 : 0
+      rt.score += res.points
+      const px = width * (0.1 + rt.playerProgress * 0.78)
+      spawnBurst(px, height * 0.33, res.flipTurnBonus ? '#fde047' : '#38bdf8', now, res.flipTurnBonus ? 20 : 8)
+      addFx(res.feedback, width * (side === 'left' ? 0.28 : 0.72), height * 0.62, res.alternated ? '#fde047' : '#fca5a5', now)
+      soundEngine.triggerHaptic(res.flipTurnBonus ? 'success' : 'light')
+
+      if (rt.playerProgress >= 1) {
+        const secLeft = Math.max(0, (cfg.seconds ?? 15.5) - (now - rt.startedAt) / 1000)
+        const bonus = Math.round(secLeft)
+        rt.score += bonus
+        emit({ score: rt.score, streak: rt.streak, secondsLeft: secLeft, message: '🏁 VỀ ĐÍCH TRƯỚC!' })
+        finish('win', rt.score)
+        return
+      }
+      emit({ score: rt.score, streak: rt.streak, message: res.feedback })
+    }
+
     const onDown = (event: PointerEvent) => {
       const rt = rtRef.current
       const now = performance.now()
       if (rt.phase !== 'playing') return
       try { canvas.setPointerCapture?.(event.pointerId) } catch { /* ignore capture error */ }
+      const rect = canvas.getBoundingClientRect()
+      const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(rect.width, 1)))
+      const normY = Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(rect.height, 1)))
+
       if (cfg.mode === 'shoot') {
         if (!rt.shot && rt.left > 0 && !rt.overAt) {
           rt.swipe = { x: event.clientX, y: event.clientY, t: now, curX: event.clientX, curY: event.clientY }
         }
-      } else if (cfg.mode === 'timing') tapTiming(now)
-      else tapMash(now)
+      } else if (cfg.mode === 'timing') {
+        triggerTiming(now)
+      } else if (cfg.mode === 'steer') {
+        rt.steerTargetX = Math.max(0.14, Math.min(0.86, normX))
+      } else if (cfg.mode === 'rally') {
+        triggerRallyTap(normX, normY, now)
+      } else if (cfg.mode === 'reflex') {
+        triggerReflexTap(normX, normY, now)
+      } else if (cfg.mode === 'rhythm') {
+        const inFlipBox = !rt.flipUsed && rt.playerProgress >= 0.42 && rt.playerProgress <= 0.62 && normY >= 0.52 && normY <= 0.68
+        triggerSwimStroke(normX < 0.5 ? 'left' : 'right', inFlipBox, now)
+      }
     }
 
     const onMove = (event: PointerEvent) => {
       const rt = rtRef.current
-      if (!rt.swipe || cfg.mode !== 'shoot') return
-      rt.swipe.curX = event.clientX
-      rt.swipe.curY = event.clientY
+      if (rt.phase !== 'playing') return
+      if (cfg.mode === 'shoot' && rt.swipe) {
+        rt.swipe.curX = event.clientX
+        rt.swipe.curY = event.clientY
+      } else if (cfg.mode === 'steer') {
+        const rect = canvas.getBoundingClientRect()
+        if (event.buttons > 0 || event.pointerType === 'touch') {
+          rt.steerTargetX = Math.max(0.14, Math.min(0.86, (event.clientX - rect.left) / Math.max(rect.width, 1)))
+        }
+      }
     }
 
     const onUp = (event: PointerEvent) => {
@@ -359,9 +531,25 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       rt.swipe = null
       if (cfg.mode !== 'shoot' || !swipe || rt.phase !== 'playing' || rt.shot) return
       const now = performance.now()
-      const landing = landingFromSwipe(event.clientX - swipe.x, event.clientY - swipe.y, now - swipe.t)
-      if (!landing) { emit({ message: 'Vuốt thẳng lên trên để ném!' }); return }
-      rt.shot = { landing, start: now }
+      const dx = event.clientX - swipe.x
+      const dy = event.clientY - swipe.y
+      const dt = now - swipe.t
+      const rawLanding = name === 'archery'
+        ? archeryLandingFromGesture(dx, dy, dt)
+        : landingFromSwipe(dx, dy, dt)
+      if (!rawLanding) {
+        emit({
+          message: name === 'archery'
+            ? 'Kéo dây cung xuống sâu hơn (hoặc vuốt lên) để bắn tên!'
+            : 'Vuốt thẳng lên trên để dứt điểm!',
+        })
+        return
+      }
+      const roundIdx = SHOOT_ATTEMPTS - rt.left
+      const wind = name === 'archery' ? archeryWindOffset(roundIdx) : name === 'american football' ? footballKickYardage(roundIdx).wind : 0
+      const slope = name === 'golf' ? golfGreenSlope(roundIdx) : 0
+      const resolvedX = Math.max(0.05, Math.min(0.95, rawLanding.x + wind))
+      rt.shot = { landing: { x: resolvedX, y: rawLanding.y }, start: now, slope, wind }
       soundEngine.triggerHaptic('light')
       if (soundRef.current) soundEngine.playBounce()
       emit({ message: '' })
@@ -370,43 +558,40 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
     const onCancel = () => { rtRef.current.swipe = null }
 
     const onKey = (event: KeyboardEvent) => {
-      if (cfg.mode === 'shoot' || rtRef.current.phase !== 'playing') return
-      if (event.key !== ' ' && event.key !== 'Enter') return
-      event.preventDefault()
+      const rt = rtRef.current
+      if (rt.phase !== 'playing') return
       const now = performance.now()
-      if (cfg.mode === 'timing') tapTiming(now)
-      else tapMash(now)
-    }
-
-    function tapTiming(now: number) {
-      const rt = rtRef.current
-      if (rt.overAt || now < rt.round.frozenUntil || rt.left <= 0) return
-      const pos = markerPos((now - rt.round.start) / 1000, cfg.sweepSpeed ?? 0.8)
-      const grade = timingGrade(pos, rt.round.center, rt.round.zone)
-      const base = timingPoints(grade)
-      rt.streak = base > 0 ? rt.streak + 1 : 0
-      const points = base > 0 ? base + streakBonus(rt.streak) : 0
-      rt.score += points
-      rt.left -= 1
-      rt.round.frozenUntil = now + 700
-      rt.round.frozenPos = pos
-      const color = grade === 'miss' ? '#fca5a5' : grade === 'perfect' ? '#fde047' : '#86efac'
-      addFx(grade === 'perfect' ? `HOÀN HẢO +${points}` : grade === 'good' ? `TỐT +${points}` : 'TRƯỢT', width / 2, height * 0.5, color, now)
-      if (grade !== 'miss') spawnBurst(width * (0.1 + pos * 0.8), height * 0.62, color, now, grade === 'perfect' ? 24 : 12)
-      play(grade === 'miss' ? 'miss' : 'hit')
-      soundEngine.triggerHaptic(grade === 'miss' ? 'medium' : 'success')
-      emit({
-        score: rt.score, streak: rt.streak, left: rt.left,
-        message: grade === 'miss' ? 'Trượt rồi! Canh lại nhịp nhé.' : grade === 'perfect' ? 'Chuẩn từng mili-giây! 🎉' : 'Khá tốt!',
-      })
-      if (rt.left <= 0) scheduleEnd(now)
-    }
-
-    function tapMash(now: number) {
-      const rt = rtRef.current
-      if (now < rt.startedAt || rt.overAt) return
-      rt.taps += 1
-      soundEngine.triggerHaptic('light')
+      if (cfg.mode === 'timing' && (event.key === ' ' || event.key === 'Enter')) {
+        event.preventDefault()
+        triggerTiming(now)
+      } else if (cfg.mode === 'steer') {
+        if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
+          event.preventDefault()
+          rt.steerTargetX = Math.max(0.14, rt.steerTargetX - 0.22)
+        } else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') {
+          event.preventDefault()
+          rt.steerTargetX = Math.min(0.86, rt.steerTargetX + 0.22)
+        }
+      } else if (cfg.mode === 'rally' && (event.key === ' ' || event.key === 'Enter')) {
+        event.preventDefault()
+        triggerRallyTap(rt.rallyTarget.x, rt.rallyTarget.y, now)
+      } else if (cfg.mode === 'reflex' && (event.key === ' ' || event.key === 'Enter') && rt.activePad) {
+        event.preventDefault()
+        triggerReflexTap(rt.activePad.x, rt.activePad.y, now)
+      } else if (cfg.mode === 'rhythm') {
+        if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
+          event.preventDefault()
+          triggerSwimStroke('left', false, now)
+        } else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') {
+          event.preventDefault()
+          triggerSwimStroke('right', false, now)
+        } else if (event.key === ' ') {
+          event.preventDefault()
+          const next = rt.lastHand === 'left' ? 'right' : 'left'
+          const flipReady = !rt.flipUsed && rt.playerProgress >= 0.42 && rt.playerProgress <= 0.62
+          triggerSwimStroke(next, flipReady, now)
+        }
+      }
     }
 
     canvas.addEventListener('pointerdown', onDown)
@@ -415,193 +600,216 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('keydown', onKey)
 
-    // ---- per-frame update
     const update = (now: number) => {
       const rt = rtRef.current
       if (rt.phase !== 'playing') return
+      const dt = Math.min(0.05, Math.max(0.001, (now - rt.lastFrameAt) / 1000))
+      rt.lastFrameAt = now
       const aspect = width / Math.max(height, 1)
 
       if (rt.overAt && now >= rt.overAt) {
-        finish(null, rt.score)
+        const winScore = cfg.winScore ?? 10
+        finish(rt.score >= winScore ? 'win' : 'lose', rt.score)
         return
       }
 
       if (cfg.mode === 'shoot' && rt.shot) {
         const u = (now - rt.shot.start) / SHOOT_FLIGHT_MS
         if (u >= 1) {
+          const roundIdx = SHOOT_ATTEMPTS - rt.left
           const tx = targetX(now / 1000, cfg.targetSpeed ?? 0)
           const radius = cfg.targetRadius ?? 0.18
           const kx = hasKeeper ? keeperX(now / 1000, tx, radius) : -1
-          const blocked = hasKeeper && isBlockedByKeeper(rt.shot.landing, kx, TARGET_Y, radius)
-          const base = blocked ? 0 : shootPoints(rt.shot.landing, { x: tx, y: TARGET_Y }, radius, aspect, cfg.rings ?? false)
+          const finalLanding: Point = name === 'golf'
+            ? { x: Math.max(0.05, Math.min(0.95, rt.shot.landing.x + (rt.shot.slope ?? 0) * 0.45)), y: rt.shot.landing.y }
+            : rt.shot.landing
+          const blocked = hasKeeper && isBlockedByKeeper(finalLanding, kx, TARGET_Y, radius)
+          let base = blocked ? 0 : shootPoints(finalLanding, { x: tx, y: TARGET_Y }, radius, aspect, cfg.rings ?? false)
+          let specialLabel = ''
+          if (!blocked && base > 0) {
+            if (name === 'hockey' && hockeyCornerBonus(finalLanding, { x: tx, y: TARGET_Y }, radius, aspect)) {
+              base = 4
+              specialLabel = 'TOP-SHELF!'
+            } else if (name === 'field hockey' && fieldHockeyBackboardBonus(finalLanding, { x: tx, y: TARGET_Y }, radius, aspect)) {
+              base = 3
+              specialLabel = 'DRAG-FLICK!'
+            } else if (name === 'golf' && Math.hypot(finalLanding.x - tx, finalLanding.y - TARGET_Y) <= radius * 0.38) {
+              base = 4
+              specialLabel = 'EAGLE ⛳!'
+            } else if (name === 'american football' && footballKickYardage(roundIdx).yards >= 44) {
+              base = 3
+              specialLabel = `${footballKickYardage(roundIdx).yards} YD!`
+            } else if (name === 'volleyball' && Math.hypot(finalLanding.x - tx, finalLanding.y - TARGET_Y) <= radius * 0.45) {
+              base = 3
+              specialLabel = 'ĐẬP CẮM!'
+            }
+          }
           rt.streak = base > 0 ? rt.streak + 1 : 0
           const points = base > 0 ? base + streakBonus(rt.streak) : 0
           rt.score += points
           rt.left -= 1
-          const lx = rt.shot.landing.x * width
-          const ly = rt.shot.landing.y * height
-          addFx(
-            blocked ? '🧤 BỊ CẢN!' : points > 0 ? `+${points}` : 'TRƯỢT',
-            lx, ly, points > 0 ? '#fde047' : '#fca5a5', now,
-          )
+          rt.roundHistory.push({ points, hit: points > 0 })
+          if (name === 'archery' && points > 0) {
+            rt.pinnedArrows.push({
+              dxNorm: Math.max(-0.92, Math.min(0.92, (finalLanding.x - tx) / radius)),
+              dyNorm: Math.max(-0.92, Math.min(0.92, (finalLanding.y - TARGET_Y) / (radius * aspect))),
+              points: base,
+            })
+          }
+          const lx = finalLanding.x * width
+          const ly = finalLanding.y * height
+          const hitText = blocked
+            ? (name === 'volleyball' ? '🙌 BỊ CHẮN!' : name === 'polo' ? '🐎 KỴ SĨ CẢN!' : '🏒 THỦ MÔN CẢN!')
+            : points > 0
+              ? (specialLabel ? `${specialLabel} +${points}` : name === 'archery' && base === 10 ? `HỒNG TÂM +${points}` : `+${points}`)
+              : 'TRƯỢT'
+          addFx(hitText, lx, ly, points > 0 ? '#fde047' : '#fca5a5', now)
           if (points > 0) spawnBurst(lx, ly, '#fde047', now, 20)
           play(points > 0 ? 'hit' : 'miss')
           soundEngine.triggerHaptic(points > 0 ? 'success' : 'medium')
           emit({
-            score: rt.score, streak: rt.streak, left: rt.left,
-            message: blocked
-              ? '🧤 Thủ môn đã cản phá! Nhắm sang góc trống nhé.'
-              : points > 0
-                ? (rt.streak > 1 ? `TRÚNG! Chuỗi ${rt.streak} 🔥` : 'TRÚNG ĐÍCH! 🎉')
-                : 'Trượt rồi! Thử lại nào.',
+            score: rt.score,
+            streak: rt.streak,
+            left: rt.left,
+            message: blocked ? 'Cản phá rồi! Nhắm sang góc trống nhé.' : points > 0 ? (specialLabel || `Chuỗi ${rt.streak}🔥`) : 'Trượt rồi! Thử lại nào.',
           })
           rt.shot = null
           if (rt.left <= 0) scheduleEnd(now)
         }
-      }
-
-      if (cfg.mode === 'timing' && !rt.overAt && rt.round.frozenUntil > 0 && now >= rt.round.frozenUntil && rt.left > 0) {
-        rt.round = newRound(cfg, rt.streak, now)
-      }
-
-      if (cfg.mode === 'mash') {
-        const elapsed = Math.max(0, (now - rt.startedAt) / 1000)
-        const snap = mashSnapshot(rt.taps, elapsed, cfg.goal ?? 40, cfg.seconds ?? 10, cfg.rival ?? 4)
-        if (snap.state !== 'running') {
-          if (snap.state === 'won') spawnBurst(width * 0.85, height * 0.34, '#34d399', now, 28)
-          rt.overAt = now
-          finish(snap.state === 'won' ? 'win' : 'lose', mashScore(snap))
+      } else if (cfg.mode === 'timing') {
+        if (!rt.overAt && rt.timing.frozenUntil > 0 && now >= rt.timing.frozenUntil && rt.left > 0) {
+          rt.timing = createTimingRound(cfg, rt.streak, now)
+        }
+      } else if (cfg.mode === 'steer') {
+        rt.playerX = steerMove(rt.playerX, rt.steerTargetX, dt)
+        const speed = name === 'formula 1 racing' ? 0.44 : 0.41
+        for (const h of rt.hazards) {
+          h.z += speed * dt
+          if (!h.passed && h.z >= 0.84) {
+            h.passed = true
+            const res = evaluateSteerPass(name, rt.playerX, h)
+            if (res.points > 0) {
+              rt.streak += 1
+              rt.score += res.points
+              spawnBurst(rt.playerX * width, height * 0.78, '#fde047', now, 10)
+              addFx(res.feedback, rt.playerX * width, height * 0.72, '#fde047', now)
+              soundEngine.triggerHaptic('light')
+            } else if (res.grade === 'hit') {
+              rt.streak = 0
+              rt.score = Math.max(0, rt.score - 2)
+              addFx(res.feedback, rt.playerX * width, height * 0.72, '#fca5a5', now)
+              play('miss')
+            }
+          }
+        }
+        const elapsed = (now - rt.startedAt) / 1000
+        const leftSec = Math.max(0, (cfg.seconds ?? 15) - elapsed)
+        if (leftSec <= 0) {
+          finish(rt.score >= (cfg.winScore ?? 16) ? 'win' : 'lose', rt.score)
           return
         }
-        if (now - rt.lastHudAt > 200) {
+        if (now - rt.lastHudAt > 180) {
           rt.lastHudAt = now
-          emit({ secondsLeft: snap.secondsLeft, message: now < rt.startedAt ? 'Sẵn sàng… chạm liên tục!' : cfg.hint })
+          emit({ score: rt.score, streak: rt.streak, secondsLeft: leftSec })
+        }
+      } else if (cfg.mode === 'rally' && !rt.overAt) {
+        if (rt.rallyReturnAnim > 0) {
+          rt.rallyReturnAnim += dt * 2.2
+          if (rt.rallyReturnAnim >= 1) {
+            rt.rallyReturnAnim = 0
+            rt.rallyPhase = 0
+            rt.rallyTarget = tennisCourtTarget(RALLY_ATTEMPTS - rt.left)
+          }
+        } else {
+          rt.rallyPhase += dt * 0.68
+          if (rt.rallyPhase >= 1.0) {
+            rt.left -= 1
+            rt.streak = 0
+            rt.roundHistory.push({ points: 0, hit: false })
+            addFx('LỠ BÓNG!', rt.rallyTarget.x * width, rt.rallyTarget.y * height, '#fca5a5', now)
+            play('miss')
+            rt.rallyPhase = 0
+            rt.rallyTarget = tennisCourtTarget(RALLY_ATTEMPTS - rt.left)
+            emit({ score: rt.score, streak: 0, left: rt.left, message: 'Chạm ngay vòng tròn khi bóng tới nhé!' })
+            if (rt.left <= 0) scheduleEnd(now)
+          }
+        }
+      } else if (cfg.mode === 'reflex') {
+        const elapsed = (now - rt.startedAt) / 1000
+        const leftSec = Math.max(0, (cfg.seconds ?? 15) - elapsed)
+        if (rt.activePad) {
+          rt.padTimer -= dt
+          if (rt.padTimer <= 0) {
+            rt.activePad = null
+            rt.padSpawnWait = 0.18
+          }
+        } else {
+          rt.padSpawnWait -= dt
+          if (rt.padSpawnWait <= 0) {
+            const pad = spawnReflexPad(name, rt.padSeq++)
+            rt.activePad = pad
+            rt.padTimer = pad.ttlSec
+          }
+        }
+        if (leftSec <= 0) {
+          finish(rt.score >= (cfg.winScore ?? 16) ? 'win' : 'lose', rt.score)
+          return
+        }
+        if (now - rt.lastHudAt > 180) {
+          rt.lastHudAt = now
+          emit({ score: rt.score, streak: rt.streak, secondsLeft: leftSec })
+        }
+      } else if (cfg.mode === 'rhythm') {
+        const totalSec = cfg.seconds ?? 15.5
+        const elapsed = (now - rt.startedAt) / 1000
+        const leftSec = Math.max(0, totalSec - elapsed)
+        rt.rivalProgress = Math.min(1, elapsed * 0.062)
+        if (leftSec <= 0 || rt.rivalProgress >= 1) {
+          const won = rt.playerProgress >= rt.rivalProgress && rt.score >= 8
+          finish(won ? 'win' : 'lose', rt.score)
+          return
+        }
+        if (now - rt.lastHudAt > 180) {
+          rt.lastHudAt = now
+          emit({ score: rt.score, streak: rt.streak, secondsLeft: leftSec })
         }
       }
     }
 
-    // ---- per-frame draw
     const draw = (now: number) => {
       const rt = rtRef.current
       ctx.clearRect(0, 0, width, height)
-      drawCourtBackdrop(ctx, name, width, height, now)
-      const bob = reduced ? 0 : Math.sin(now * 0.004) * height * 0.008
 
       if (cfg.mode === 'shoot') {
-        const radiusNorm = cfg.targetRadius ?? 0.18
-        const r = radiusNorm * width
+        drawRoundStrip(ctx, width, SHOOT_ATTEMPTS, rt.roundHistory)
+        const roundIdx = Math.max(0, SHOOT_ATTEMPTS - rt.left)
         const txNorm = targetX(now / 1000, cfg.targetSpeed ?? 0)
-        const tx = txNorm * width
-        const ty = TARGET_Y * height
-        ctx.fillStyle = 'rgba(0,0,0,0.22)'
-        ctx.fillRect(0, height * 0.74, width, height * 0.26)
-        drawTarget(ctx, cfg.targetKind ?? 'goal', tx, ty, r)
-
-        if (hasKeeper) {
-          const kx = keeperX(now / 1000, txNorm, radiusNorm) * width
-          emoji(ctx, '🧤', kx, ty + r * 0.18, Math.min(width * 0.095, 42))
-        }
-
-        const size = Math.min(width * 0.13, 72)
-        const sx = width / 2
-        const sy = height * 0.88
-
-        // Live aim trajectory preview dots while swiping
-        if (rt.swipe && rt.phase === 'playing' && !rt.shot) {
-          const dx = rt.swipe.curX - rt.swipe.x
-          const dy = rt.swipe.curY - rt.swipe.y
-          const dt = Math.max(now - rt.swipe.t, 45)
-          const dots = aimArcPoints(dx, dy, dt, 8)
-          ctx.save()
-          dots.forEach((pt, idx) => {
-            const frac = (idx + 1) / dots.length
-            ctx.beginPath()
-            ctx.arc(pt.x * width, pt.y * height, Math.max(2.5, 6 * (1 - frac * 0.5)), 0, Math.PI * 2)
-            ctx.fillStyle = idx === dots.length - 1 ? 'rgba(253,224,71,0.9)' : `rgba(52,211,153,${0.85 - frac * 0.45})`
-            ctx.fill()
-          })
-          ctx.restore()
-        }
-
-        if (rt.shot) {
-          const u = Math.min(1, (now - rt.shot.start) / SHOOT_FLIGHT_MS)
-          const x = sx + (rt.shot.landing.x * width - sx) * u
-          const groundY = sy + (rt.shot.landing.y * height - sy) * u
-          const arcLift = Math.sin(Math.PI * u) * height * 0.12
-          const y = groundY - arcLift
-          // Ground shadow under flying prop
-          ctx.save()
-          ctx.beginPath()
-          ctx.ellipse(x, groundY + size * 0.22 * (1 - 0.5 * u), size * 0.34 * (1 - 0.5 * u), size * 0.11 * (1 - 0.5 * u), 0, 0, Math.PI * 2)
-          ctx.fillStyle = 'rgba(0,0,0,0.35)'
-          ctx.fill()
-          ctx.restore()
-          emoji(ctx, cfg.prop, x, y, size * (1 - 0.52 * u), reduced ? 0 : u * Math.PI * 4)
-        } else if (rt.phase === 'playing' && rt.left > 0) {
-          emoji(ctx, cfg.prop, sx, sy + bob, size)
-          if (!rt.swipe) label(ctx, '⬆ vuốt lên để nhắm & ném', sx, sy - size * 0.95, 13, 'rgba(255,255,255,0.85)')
+        if (name === 'archery') {
+          drawArcheryScene(ctx, cfg, width, height, now, rt.swipe, rt.shot, rt.pinnedArrows, txNorm, rt.phase === 'playing', rt.left, roundIdx)
+        } else {
+          drawShootSportForeground(ctx, name, cfg, width, height, now, rt.swipe, rt.shot, txNorm, hasKeeper, rt.phase === 'playing', rt.left, reduced, roundIdx)
         }
       } else if (cfg.mode === 'timing') {
-        const x0 = width * 0.1
-        const bw = width * 0.8
-        const by = height * 0.62
-        const bh = Math.max(20, height * 0.045)
-        emoji(ctx, cfg.prop, width / 2, height * 0.3 + bob * 2, Math.min(width * 0.28, 140))
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'
-        ctx.fillRect(x0, by, bw, bh)
-        const zoneX = x0 + (rt.round.center - rt.round.zone / 2) * bw
-        ctx.fillStyle = 'rgba(34,197,94,0.75)'
-        ctx.fillRect(zoneX, by, rt.round.zone * bw, bh)
-        ctx.fillStyle = 'rgba(253,224,71,0.9)'
-        ctx.fillRect(x0 + (rt.round.center - rt.round.zone * 0.2) * bw, by, rt.round.zone * 0.4 * bw, bh)
-        ctx.strokeStyle = '#fff'
-        ctx.lineWidth = 2
-        ctx.strokeRect(x0, by, bw, bh)
-        const frozen = rt.round.frozenUntil > 0 && now < rt.round.frozenUntil
-        const pos = frozen ? rt.round.frozenPos : markerPos((now - rt.round.start) / 1000, cfg.sweepSpeed ?? 0.8)
+        drawRoundStrip(ctx, width, TIMING_ATTEMPTS, rt.roundHistory)
+        const frozen = rt.timing.frozenUntil > 0 && now < rt.timing.frozenUntil
+        const pos = frozen ? rt.timing.frozenPos : timingLoopPos((now - rt.timing.start) / 1000, cfg.sweepSpeed ?? 0.56)
         if (name === 'high jump') {
-          const barY = height * 0.44
-          ctx.save()
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-          ctx.lineWidth = 3
-          ctx.beginPath(); ctx.moveTo(width * 0.22, barY + 36); ctx.lineTo(width * 0.22, barY - 14); ctx.stroke()
-          ctx.beginPath(); ctx.moveTo(width * 0.78, barY + 36); ctx.lineTo(width * 0.78, barY - 14); ctx.stroke()
-          ctx.strokeStyle = '#ef4444'
-          ctx.lineWidth = 3
-          ctx.beginPath(); ctx.moveTo(width * 0.2, barY); ctx.lineTo(width * 0.8, barY); ctx.stroke()
-          label(ctx, `Xà: ${highJumpBarHeight(rt.streak).toFixed(2)} m`, width / 2, barY - 14, 13, '#fde047')
-          ctx.restore()
+          drawHighJumpScene(ctx, width, height, now, rt.streak, pos, rt.timing.center, rt.timing.zone, rt.lastAction, rt.phase === 'playing')
+        } else {
+          drawTimingSportAction(ctx, name, width, height, now, rt.streak, pos, rt.timing.center, rt.timing.zone, rt.lastAction, rt.phase === 'playing')
         }
-        if (rt.phase === 'playing') emoji(ctx, cfg.prop === '🏃' || cfg.prop === '🤸' || cfg.prop === '⛸️' ? '🔻' : cfg.prop, x0 + pos * bw, by - bh * 0.9, Math.min(width * 0.09, 44))
-        label(ctx, rt.phase === 'playing' ? 'CHẠM khi vào vùng xanh' : '', width / 2, by + bh * 2.2, 14, 'rgba(255,255,255,0.85)')
-      } else {
-        const goal = cfg.goal ?? 40
-        const seconds = cfg.seconds ?? 10
-        const elapsed = Math.max(0, (now - rt.startedAt) / 1000)
-        const snap = mashSnapshot(rt.taps, elapsed, goal, seconds, cfg.rival ?? 4)
-        const lanes = cfg.lanes ?? ['Bạn', 'Đối thủ']
-        const x0 = width * 0.1
-        const bw = width * 0.8
-        const rows: Array<[string, number, string, string]> = [
-          [lanes[0], snap.you, cfg.prop, '#22c55e'],
-          [lanes[1], snap.rival, cfg.rivalIcon ?? cfg.prop, '#ef4444'],
-        ]
-        rows.forEach(([laneName, value, icon, color], i) => {
-          const y = height * (0.34 + i * 0.2)
-          label(ctx, laneName, x0, y - height * 0.07, 14, '#fff', 'left')
-          bar(ctx, x0, y, bw, 14, value, color)
-          emoji(ctx, icon, x0 + value * bw, y - 14, Math.min(width * 0.1, 46))
-        })
-        ctx.strokeStyle = '#fde047'
-        ctx.lineWidth = 3
-        ctx.setLineDash([6, 6])
-        ctx.beginPath(); ctx.moveTo(x0 + bw, height * 0.22); ctx.lineTo(x0 + bw, height * 0.62); ctx.stroke()
-        ctx.setLineDash([])
-        label(ctx, '🏁', x0 + bw, height * 0.2, 18)
-        if (rt.phase === 'playing') label(ctx, `Chạm: ${rt.taps} / ${goal}`, width / 2, height * 0.78, 18, '#fde047')
+      } else if (cfg.mode === 'steer') {
+        drawSteerScene(ctx, name, width, height, now, rt.playerX, rt.hazards, rt.phase === 'playing')
+      } else if (cfg.mode === 'rally') {
+        drawRoundStrip(ctx, width, RALLY_ATTEMPTS, rt.roundHistory)
+        drawRallyScene(ctx, width, height, now, rt.rallyTarget, rt.rallyPhase, rt.rallyReturnAnim, rt.rallyHitPoint.x, rt.rallyHitPoint.y, rt.phase === 'playing')
+      } else if (cfg.mode === 'reflex') {
+        drawReflexScene(ctx, name, width, height, now, rt.activePad, rt.padTimer, rt.koMeter, rt.phase === 'playing')
+      } else if (cfg.mode === 'rhythm') {
+        const inFlipWindow = !rt.flipUsed && rt.playerProgress >= 0.42 && rt.playerProgress <= 0.62
+        drawRhythmScene(ctx, width, height, now, rt.playerProgress, rt.rivalProgress, rt.lastHand === 'left' ? 'right' : 'left', inFlipWindow, rt.phase === 'playing')
       }
 
-      // Expanding hit shockwave rings
       rt.rings = rt.rings.filter((ring) => now - ring.born < 500)
       for (const ring of rt.rings) {
         const age = (now - ring.born) / 500
@@ -615,7 +823,6 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
         ctx.restore()
       }
 
-      // Particle confetti burst
       rt.particles = rt.particles.filter((pt) => now - pt.born < pt.life)
       for (const pt of rt.particles) {
         const t = (now - pt.born) / 1000
@@ -630,9 +837,10 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
       rt.fx = rt.fx.filter((fx) => now - fx.born < 900)
       for (const fx of rt.fx) {
         const age = (now - fx.born) / 900
+        ctx.save()
         ctx.globalAlpha = 1 - age
-        label(ctx, fx.text, fx.x, fx.y - age * 40, 22, fx.color)
-        ctx.globalAlpha = 1
+        drawText(ctx, fx.text, fx.x, fx.y - age * 40, 20, fx.color)
+        ctx.restore()
       }
     }
 
@@ -654,55 +862,66 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
     }
   }, [cfg, emit, finish, name])
 
-  const counter = cfg.mode === 'mash'
-    ? { text: `⏱ ${hud.secondsLeft.toFixed(1)}s` }
+  const timedMode = cfg.mode === 'steer' || cfg.mode === 'reflex' || cfg.mode === 'rhythm'
+  const counterText = timedMode
+    ? `⏱ ${hud.secondsLeft.toFixed(1).replace('.', ',')}s`
     : name === 'high jump'
-      ? { text: `Lượt còn: ${hud.left} · Xà: ${highJumpBarHeight(hud.streak).toFixed(2)} m` }
-      : { text: `Lượt còn: ${hud.left}` }
+      ? `Lượt còn: ${hud.left} · Xà: ${highJumpBarHeight(hud.streak).toFixed(2).replace('.', ',')} m`
+      : `Lượt còn: ${hud.left}`
 
   return (
     <div
-      className="relative flex h-[min(72svh,36rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-xl border border-border text-white select-none"
-      style={{ background: `linear-gradient(180deg, ${cfg.accent}, #020617)` }}
+      data-game-stage="true"
+      className="relative flex h-[min(68svh,34rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-[#1e3a34] via-[#132926] to-[#0f172a] text-white select-none"
     >
       <video ref={videoRef} playsInline muted autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
+        className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`} />
       {camera.active && <div className="absolute inset-0 bg-black/25" aria-hidden="true" />}
       <canvas ref={canvasRef} className="absolute inset-0 size-full touch-none" aria-label={`Trò chơi AR: ${cfg.title}`} role="img" />
 
-      <div className="relative z-10 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/40 to-transparent p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1 font-bold text-emerald-300">
+      <div className="relative z-10 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent p-3">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
             <Trophy size={16} aria-hidden="true" /><span className="text-sm">Điểm:</span><span className="text-lg tabular-nums">{hud.score}</span>
           </div>
           {hud.best > 0 && (
-            <div className="rounded-lg border border-white/20 bg-black/50 px-2.5 py-1 text-xs text-white/85 tabular-nums">
-              Kỷ lục: {hud.best}
+            <div className="rounded-lg border border-white/20 bg-slate-950/80 px-2.5 py-1 text-xs text-white/90 tabular-nums shadow-sm backdrop-blur-sm">
+              Kỷ lục máy này: {hud.best}
             </div>
           )}
           {hud.streak > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300 motion-safe:animate-pulse">
+            <div className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-amber-300 shadow-sm backdrop-blur-sm">
               <Sparkles size={14} aria-hidden="true" /><span>Chuỗi: {hud.streak}🔥</span>
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button variant="ghost" className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20" onClick={toggleSound}
-            aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}>{soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</Button>
-          <Button variant="ghost" onClick={camera.toggle} aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-            className={`size-8 min-h-0 rounded-full p-0 ${camera.active ? 'bg-primary text-primary-foreground' : 'bg-white/10 text-white hover:bg-white/20'}`}><Camera size={16} /></Button>
-          {camera.active && (
-            <Button variant="ghost" onClick={camera.flip} aria-label="Đổi camera trước/sau"
-              className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20"><SwitchCamera size={16} /></Button>
-          )}
-          <Button variant="ghost" className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20" onClick={start} aria-label="Chơi lại"><RotateCcw size={16} /></Button>
+        <div data-game-hud="true" className="flex items-start gap-2">
+          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={toggleSound}
+            aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}>
+            {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span className="text-[10px] leading-none font-medium">Âm thanh</span>
+          </Button>
+          <Button variant="ghost" data-hud-round="true" onClick={camera.toggle} aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
+            className={`h-auto min-h-11 flex-col gap-0.5 rounded-full border px-2.5 py-1.5 shadow-sm backdrop-blur-sm ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}>
+            <Camera size={15} />
+            <span className="text-[10px] leading-none font-medium">Camera</span>
+          </Button>
+          <Button variant="ghost" data-hud-round="true" disabled={!camera.active} onClick={camera.flip} aria-label="Đổi camera trước/sau"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50">
+            <SwitchCamera size={15} />
+            <span className="text-[10px] leading-none font-medium">Đổi cam</span>
+          </Button>
+          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={start} aria-label="Chơi lại">
+            <RotateCcw size={15} />
+            <span className="text-[10px] leading-none font-medium">Chơi lại</span>
+          </Button>
         </div>
       </div>
 
       {hud.phase === 'playing' && (
-        <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex flex-col items-center gap-1 px-4">
-          <div className="rounded-full border border-white/20 bg-black/60 px-3 py-0.5 text-xs font-semibold tabular-nums">{counter.text}</div>
-          {hud.message && <div role="status" className="rounded-full border border-white/20 bg-black/75 px-4 py-1.5 text-center text-xs font-medium text-amber-300 shadow-lg">{hud.message}</div>}
+        <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex flex-wrap items-center justify-center gap-1.5 px-3">
+          <div className="rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">{counterText}</div>
+          {hud.message && <div role="status" className="rounded-full border border-white/20 bg-black/80 px-3 py-0.5 text-center text-[11px] font-medium text-amber-300 shadow-lg">{hud.message}</div>}
         </div>
       )}
 
@@ -714,7 +933,20 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
           </h3>
           {hud.phase === 'over' && <p className="text-lg tabular-nums">Điểm: <b>{hud.score}</b> · Kỷ lục: <b>{hud.best}</b></p>}
           <p className="max-w-xs text-sm text-white/80">{cfg.hint}</p>
-          <Button className="mt-2 min-h-12 px-8 text-base font-semibold" onClick={start}>{hud.phase === 'ready' ? 'Bắt đầu' : 'Chơi lại'}</Button>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            <Button className="min-h-11 px-7 text-sm font-semibold sm:text-base" onClick={start}>
+              {hud.phase === 'ready' ? 'Bắt đầu' : 'Chơi lại'}
+            </Button>
+            {hud.phase === 'over' && onTryAnotherSport && (
+              <Button
+                variant="outline"
+                onClick={onTryAnotherSport}
+                className="min-h-11 border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
+              >
+                <Shuffle size={15} aria-hidden="true" />Chơi môn khác
+              </Button>
+            )}
+          </div>
           {camera.error && <p className="text-[11px] text-rose-300">{camera.error}</p>}
         </div>
       )}
@@ -722,7 +954,15 @@ function GameView({ cfg, name }: { cfg: SportGameConfig; name: string }) {
   )
 }
 
-export function SportGame({ label: sportLabel }: { label: string; onClose?: () => void }) {
-  const cfg = getSportGame(sportLabel)
-  return cfg ? <GameView key={sportLabel} cfg={cfg} name={sportLabel} /> : null
+export function SportGame({
+  label: sportLabel,
+  onTryAnotherSport,
+}: {
+  label: string
+  onClose?: () => void
+  onTryAnotherSport?: () => void
+}) {
+  const canonical = normalizeGameLabel(sportLabel)
+  const cfg = getSportGame(canonical)
+  return cfg ? <GameView key={canonical} cfg={cfg} name={canonical} onTryAnotherSport={onTryAnotherSport} /> : null
 }

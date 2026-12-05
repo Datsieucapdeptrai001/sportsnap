@@ -1,42 +1,42 @@
 [
   {
     "file": "red_gradient.png",
-    "label": "golf",
-    "confidence": 0.17661631107330322
+    "label": "hockey",
+    "confidence": 0.1545463502407074
   },
   {
     "file": "green_gradient.png",
-    "label": "swimming",
-    "confidence": 0.18601886928081512
+    "label": "hockey",
+    "confidence": 0.24873825907707214
   },
   {
     "file": "blue_gradient.png",
-    "label": "golf",
-    "confidence": 0.21086660027503967
+    "label": "swimming",
+    "confidence": 0.19558539986610413
   },
   {
     "file": "checkerboard.png",
-    "label": "boxing",
-    "confidence": 0.10643728822469711
+    "label": "canoe slamon",
+    "confidence": 0.1544833928346634
   },
   {
     "file": "diagonal_stripes.png",
-    "label": "american football",
-    "confidence": 0.2043064683675766
+    "label": "swimming",
+    "confidence": 0.22092066705226898
   },
   {
     "file": "radial_rings.png",
     "label": "swimming",
-    "confidence": 0.31953856348991394
+    "confidence": 0.582497239112854
   },
   {
     "file": "noise.png",
     "label": "swimming",
-    "confidence": 0.46447449922561646
+    "confidence": 0.3307952880859375
   },
   {
     "file": "neutral.png",
     "label": "golf",
-    "confidence": 0.2976400852203369
+    "confidence": 0.24756884574890137
   }
 ]

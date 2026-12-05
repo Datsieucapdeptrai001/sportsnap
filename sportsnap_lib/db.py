@@ -133,9 +133,10 @@ def utc_now_iso() -> str:
 def connect_db(db_path: Path) -> sqlite3.Connection:
     """Open a SQLite connection configured with WAL mode and foreign keys."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn = sqlite3.connect(str(db_path), timeout=10.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
     conn.execute("PRAGMA foreign_keys=ON;")
     return conn
 
@@ -263,3 +264,25 @@ def list_corrections(
         query += " WHERE undone_at IS NULL"
     query += " ORDER BY id DESC LIMIT ?"
     return conn.execute(query, (limit,)).fetchall()
+
+
+def prune_missing_images(
+    conn: sqlite3.Connection,
+    project_root: Path,
+    thumbs_dir: Path,
+) -> list[int]:
+    """Delete image rows whose stored thumbnail and source image are both absent on disk."""
+    from sportsnap_lib.paths import resolve_stored_path
+
+    rows = conn.execute("SELECT id, path, thumb_path FROM images").fetchall()
+    missing_ids: list[int] = []
+    for row in rows:
+        thumb = resolve_stored_path(str(row["thumb_path"]), project_root, (thumbs_dir,))
+        original = resolve_stored_path(str(row["path"]), project_root)
+        if thumb is None and original is None:
+            missing_ids.append(int(row["id"]))
+    if missing_ids:
+        placeholders = ",".join("?" for _ in missing_ids)
+        conn.execute(f"DELETE FROM images WHERE id IN ({placeholders})", missing_ids)
+        conn.commit()
+    return missing_ids

@@ -88,6 +88,19 @@ def test_resnet50_preprocessing_matches_keras_caffe_bgr() -> None:
     np.testing.assert_allclose(actual[0], expected, atol=1e-5)
 
 
+def test_resnet18_preprocessing_matches_torchvision_imagenet() -> None:
+    pixels = np.array([[[10, 120, 240]]], dtype=np.uint8)
+    buffer = BytesIO()
+    Image.fromarray(pixels).save(buffer, format="PNG")
+    actual = preprocess_image(buffer.getvalue(), preprocess="resnet18")
+    assert actual.shape == (1, 224, 224, 3)
+    assert actual.dtype == np.float32
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    expected = (np.broadcast_to(pixels.astype(np.float32), (224, 224, 3)) / np.float32(255.0) - mean) / std
+    np.testing.assert_allclose(actual[0], expected, atol=1e-5)
+
+
 def test_invalid_preprocess_mode_is_rejected(image_bytes: bytes) -> None:
     with pytest.raises(ValueError, match="Unsupported preprocess mode"):
         preprocess_image(image_bytes, preprocess="unknown")

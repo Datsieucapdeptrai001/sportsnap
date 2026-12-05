@@ -132,13 +132,109 @@ export type ArAvailability =
   | { enabled: true; asset: ArAsset; message: '' }
   | { enabled: false; message: string }
 
-// Any prediction gets its top-1 sport model, whatever the confidence; a missing
-// GLB is handled at load time by the trophy/podium fallback chain.
+export const UNCERTAIN_AR_MESSAGE =
+  'Kết quả chưa chắc chắn. Hãy chọn môn trong 3 gợi ý hoặc chụp lại trước khi mở 3D & AR.'
+
+export const OUT_OF_SCOPE_LABEL = '__out_of_scope__'
+
+export const OUT_OF_SCOPE_AR_MESSAGE =
+  'Ảnh đã được đánh dấu không thuộc 20 môn thể thao hỗ trợ nên mô hình 3D & AR đang tạm khóa.'
+
+export interface ResolvedPrediction {
+  label: string
+  is_uncertain: boolean
+  needsConfirmation: boolean
+  confirmedByUser: boolean
+  outOfScope?: boolean
+}
+
+export interface SportSuggestion {
+  label: string
+  confidence: number
+}
+
+/**
+ * Returns true when overriding a high-confidence AI prediction (>= 85%) to a sport
+ * outside Top-3 should trigger an explicit inline confirmation / preview option.
+ */
+export function shouldWarnHighConfidenceOverride(
+  predictedLabel: string | undefined,
+  predictedConfidence: number | undefined,
+  top3: ReadonlyArray<{ label: string }> | undefined,
+  nextLabel: string,
+): boolean {
+  if (!predictedLabel || typeof predictedConfidence !== 'number') return false
+  if (predictedConfidence < 0.85) return false
+  if (nextLabel === predictedLabel) return false
+  const inTop3 = (top3 ?? []).some((item) => item.label === nextLabel)
+  return !inTop3
+}
+
+/**
+ * Resolves the effective sport label and uncertainty state for 3D/AR gating.
+ * An uncertain or out-of-scope prediction stays gated until a valid sport is selected.
+ */
+export function resolvePredictionForAr(
+  result: { label: string; is_uncertain: boolean } | null,
+  confirmedLabel: string | null,
+): ResolvedPrediction | null {
+  if (!result) return null
+  const confirmed = confirmedLabel?.trim() || null
+  if (confirmed === OUT_OF_SCOPE_LABEL) {
+    return {
+      label: result.label,
+      is_uncertain: true,
+      needsConfirmation: false,
+      confirmedByUser: false,
+      outOfScope: true,
+    }
+  }
+  if (confirmed) {
+    return {
+      label: confirmed,
+      is_uncertain: false,
+      needsConfirmation: false,
+      confirmedByUser: true,
+    }
+  }
+  return {
+    label: result.label,
+    is_uncertain: result.is_uncertain,
+    needsConfirmation: result.is_uncertain,
+    confirmedByUser: false,
+  }
+}
+
+/** Up to 3 deduplicated suggestions from top3 (falling back to top-1 if empty). */
+export function topSportSuggestions(result: {
+  label: string
+  confidence?: number
+  top3?: ReadonlyArray<SportSuggestion>
+}): SportSuggestion[] {
+  const seen = new Set<string>()
+  const out: SportSuggestion[] = []
+  for (const item of result.top3 ?? []) {
+    if (!item?.label || seen.has(item.label)) continue
+    seen.add(item.label)
+    out.push({ label: item.label, confidence: item.confidence })
+    if (out.length === 3) break
+  }
+  if (out.length === 0 && result.label) {
+    out.push({ label: result.label, confidence: result.confidence ?? 0 })
+  }
+  return out
+}
+
+// Enable AR only for certain (or user-confirmed) predictions; a missing GLB is
+// still handled at load time by the trophy/podium fallback chain.
 export function getArAvailability(
   label: string,
-  _isUncertain: boolean,
+  isUncertain: boolean,
   assets: Readonly<Partial<Record<string, ArAsset>>>,
 ): ArAvailability {
+  if (isUncertain) {
+    return { enabled: false, message: UNCERTAIN_AR_MESSAGE }
+  }
   return { enabled: true, asset: sportModelAsset(label, assets), message: '' }
 }
 

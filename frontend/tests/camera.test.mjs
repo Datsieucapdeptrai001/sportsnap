@@ -239,6 +239,17 @@ test('JPEG encoder failure is recoverable and produces no upload payload', async
   await assert.rejects(compressFrames(env.frames, new AbortController().signal), /Không thể nén/)
 })
 
+test('full capture mode preserves full 16:9 frame without center-cropping', async (t) => {
+  const env = setupCanvas(t)
+  const video = { readyState: 2, videoWidth: 1280, videoHeight: 720, clientWidth: 240, clientHeight: 180 }
+  const blobs = await captureFrames(video, new AbortController().signal, () => {}, 'full')
+  assert.equal(blobs.length, 4)
+  assert.equal(env.draws.length, 4)
+  for (const args of env.draws) {
+    assert.deepEqual(args, [video, 0, 0, 1280, 720, 0, 0, 448, 252])
+  }
+})
+
 test('browser canvas exceptions are replaced with Vietnamese recovery messages', async (t) => {
   const env = setupCanvas(t)
   env.frames[0].toBlob = () => { throw new DOMException('private encoder failure', 'SecurityError') }

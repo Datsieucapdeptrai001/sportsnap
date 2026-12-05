@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import {
+  AR_TRIGGER_SELECTOR,
   openArDialog,
   setupCameraTracking,
   setupMockApi,
@@ -146,7 +147,7 @@ test.describe('Interactive AR Camera Lifecycle', () => {
       window.__gumFailures = ['NotReadableError', 'NotReadableError']
     })
 
-    const openBtn = page.locator('button:has-text("🎮 Chơi & xem AR")').first()
+    const openBtn = page.locator(AR_TRIGGER_SELECTOR).first()
     await openBtn.click()
 
     await expect.poll(async () => {
@@ -191,7 +192,7 @@ test.describe('Interactive AR Camera Lifecycle', () => {
       buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xff, 0xd9]),
     })
 
-    const openArBtn = page.locator('button:has-text("🎮 Chơi & xem AR")').first()
+    const openArBtn = page.locator(AR_TRIGGER_SELECTOR).first()
     await openArBtn.waitFor({ state: 'visible', timeout: 5000 })
     await openArBtn.click()
 

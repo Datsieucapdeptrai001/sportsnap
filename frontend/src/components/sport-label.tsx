@@ -1,4 +1,7 @@
-// Sport names are shown as the English model labels (capitalised for display only).
+import { sportNameVi } from '../lib/sport-names'
+
+// Display Vietnamese sport name while preserving clean English tooltip.
 export function SportLabel({ label }: { label: string }) {
-  return <span className="capitalize">{label}</span>
+  const displayRaw = label === 'canoe slamon' ? 'canoe slalom' : label
+  return <span title={displayRaw}>{sportNameVi(label)}</span>
 }

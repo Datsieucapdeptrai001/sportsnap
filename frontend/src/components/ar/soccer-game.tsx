@@ -122,6 +122,15 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
   const [highScore, setHighScore] = useState(readSoccerBest)
   const [feedback, setFeedback] = useState<string>('Vuốt lên để sút phạt đền 3D!')
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [renderAttempt, setRenderAttempt] = useState(0)
+  const [webglError, setWebglError] = useState<string | null>(null)
+  const cameraActiveRef = useRef(camera.active)
+  const webglDiagRef = useRef({
+    canvasWidth: 0,
+    canvasHeight: 0,
+    contextLost: false,
+    renderedFrames: 0,
+  })
 
   const stateRef = useRef({
     score: 0,
@@ -136,7 +145,8 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
     spinY: 0,
     resetAt: 0,
     netShake: 0,
-    keeperSpeed: 1.45,
+    keeperPhase: 0,
+    resetRequested: false,
     confetti: [] as Array<{ mesh: THREE.Mesh; vel: THREE.Vector3; rot: THREE.Vector3 }>,
   })
 
@@ -148,31 +158,76 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
   }, [score, streak, highScore, soundEnabled])
 
   useEffect(() => {
+    cameraActiveRef.current = camera.active
     if (pitchMatRef.current) {
-      pitchMatRef.current.opacity = camera.active ? 0.24 : 0.92
+      pitchMatRef.current.opacity = camera.active ? 0.3 : 0.96
       pitchMatRef.current.needsUpdate = true
     }
   }, [camera.active])
 
   useEffect(() => {
+    if (import.meta.env.DEV) {
+      if (typeof window !== 'undefined' && window.location.search.includes('e2e=1')) {
+        ;(window as unknown as { __SPORTSNAP_AR__?: () => unknown }).__SPORTSNAP_AR__ = () => ({
+          label: 'soccer',
+          mode: 'soccer',
+          phase: 'playing',
+          score: stateRef.current.score,
+          streak: stateRef.current.streak,
+          left: null,
+          result: null,
+          best: stateRef.current.highScore,
+          ballState: stateRef.current.ballState,
+          canvasWidth: webglDiagRef.current.canvasWidth,
+          canvasHeight: webglDiagRef.current.canvasHeight,
+          contextLost: webglDiagRef.current.contextLost,
+          renderedFrames: webglDiagRef.current.renderedFrames,
+        })
+        return () => {
+          delete (window as unknown as Record<string, unknown>).__SPORTSNAP_AR__
+        }
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     const container = containerRef.current
     if (!container) return
     const state = stateRef.current
+    state.isAiming = false
+    state.ballState = 'idle'
+    state.vel.set(0, 0, 0)
+    state.spinY = 0
+    webglDiagRef.current = { canvasWidth: 0, canvasHeight: 0, contextLost: false, renderedFrames: 0 }
 
     const width = Math.max(container.clientWidth, 1)
     const height = Math.max(container.clientHeight, 1)
 
     const scene = new THREE.Scene()
-    const threeCam = new THREE.PerspectiveCamera(48, width / height, 0.1, 100)
-    threeCam.position.set(0, 1.35, 5.4)
-    threeCam.lookAt(0, 0.85, SOCCER_GOAL_Z)
+    const threeCam = new THREE.PerspectiveCamera(52, width / height, 0.1, 100)
+    threeCam.position.set(0, 1.45, 6.6)
+    threeCam.lookAt(0, 0.62, SOCCER_GOAL_Z)
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setSize(width, height)
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' })
+    } catch {
+      webglDiagRef.current.contextLost = true
+      let cancelled = false
+      queueMicrotask(() => {
+        if (!cancelled) setWebglError('Trình duyệt chưa khởi tạo được đồ họa 3D (WebGL). Bấm Tải lại sân 3D để thử lại.')
+      })
+      return () => { cancelled = true }
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(width, height)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    container.appendChild(renderer.domElement)
+    const dom = renderer.domElement
+    dom.style.display = 'block'
+    dom.style.width = '100%'
+    dom.style.height = '100%'
+    container.appendChild(dom)
 
     scene.add(new THREE.AmbientLight(0xffffff, 1.05))
     const sun = new THREE.DirectionalLight(0xffffff, 1.8)
@@ -181,12 +236,12 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
     sun.shadow.mapSize.set(1024, 1024)
     scene.add(sun)
 
-    // Pitch plane + penalty lines
+    // Pitch plane + penalty lines (calm turf emerald, translucent only when camera AR is active)
     const pitchMat = new THREE.MeshStandardMaterial({
-      color: 0x15803d,
+      color: 0x2d6a4f,
       roughness: 0.9,
       transparent: true,
-      opacity: camera.active ? 0.24 : 0.92,
+      opacity: cameraActiveRef.current ? 0.3 : 0.96,
     })
     pitchMatRef.current = pitchMat
     const pitch = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), pitchMat)
@@ -254,7 +309,7 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
     rightNet.position.set(SOCCER_GOAL_HALF_W, SOCCER_GOAL_HEIGHT / 2, SOCCER_GOAL_Z - 0.475)
     scene.add(rightNet)
 
-    // Animated 3D Goalkeeper group
+    // Animated 3D Goalkeeper group (proportional to 1.48m goal)
     const keeperGroup = new THREE.Group()
     keeperGroup.position.set(0, 0, SOCCER_GOAL_Z + 0.18)
     const jerseyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
@@ -262,46 +317,51 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 })
     const gloveMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 })
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 8, 14), jerseyMat)
-    torso.position.y = 0.72
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.36, 8, 14), jerseyMat)
+    torso.position.y = 0.84
     torso.castShadow = true
     keeperGroup.add(torso)
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 16), skinMat)
-    head.position.y = 1.12
+    head.position.y = 1.24
     keeperGroup.add(head)
 
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 0.16), shortsMat)
-    legs.position.y = 0.26
-    keeperGroup.add(legs)
+    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.38, 6, 10), shortsMat)
+    leftLeg.position.set(-0.09, 0.28, 0)
+    keeperGroup.add(leftLeg)
 
-    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.34, 6, 10), jerseyMat)
-    leftArm.position.set(-0.28, 0.82, 0)
-    leftArm.rotation.z = 0.65
+    const rightLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.38, 6, 10), shortsMat)
+    rightLeg.position.set(0.09, 0.28, 0)
+    keeperGroup.add(rightLeg)
+
+    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.34, 6, 10), jerseyMat)
+    leftArm.position.set(-0.27, 0.92, 0)
+    leftArm.rotation.z = 0.72
     keeperGroup.add(leftArm)
 
-    const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.34, 6, 10), jerseyMat)
-    rightArm.position.set(0.28, 0.82, 0)
-    rightArm.rotation.z = -0.65
+    const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.34, 6, 10), jerseyMat)
+    rightArm.position.set(0.27, 0.92, 0)
+    rightArm.rotation.z = -0.72
     keeperGroup.add(rightArm)
 
-    const leftGlove = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), gloveMat)
-    leftGlove.position.set(-0.42, 0.94, 0.05)
+    const leftGlove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), gloveMat)
+    leftGlove.position.set(-0.42, 1.04, 0.04)
     keeperGroup.add(leftGlove)
 
-    const rightGlove = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), gloveMat)
-    rightGlove.position.set(0.42, 0.94, 0.05)
+    const rightGlove = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 12), gloveMat)
+    rightGlove.position.set(0.42, 1.04, 0.04)
     keeperGroup.add(rightGlove)
 
     scene.add(keeperGroup)
 
-    // 3D Soccer Ball
+    // 3D Soccer Ball (realistic 0.13m radius ~ 26cm visible diameter)
+    const ballRadius = 0.13
     const ballTex = createSoccerBallTexture()
     const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.2, 28, 28),
+      new THREE.SphereGeometry(ballRadius, 28, 28),
       new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35, metalness: 0.05 }),
     )
-    ball.position.set(SOCCER_START.x, SOCCER_START.y, SOCCER_START.z)
+    ball.position.set(SOCCER_START.x, ballRadius, SOCCER_START.z)
     ball.castShadow = true
     scene.add(ball)
 
@@ -333,8 +393,17 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       state.ballState = 'idle'
       state.vel.set(0, 0, 0)
       state.spinY = 0
-      ball.position.set(SOCCER_START.x, SOCCER_START.y, SOCCER_START.z)
+      ball.position.set(SOCCER_START.x, ballRadius, SOCCER_START.z)
       ball.rotation.set(0, 0, 0)
+    }
+
+    const clearConfetti = () => {
+      for (const c of state.confetti) {
+        scene.remove(c.mesh)
+        c.mesh.geometry.dispose()
+        ;(c.mesh.material as THREE.Material).dispose()
+      }
+      state.confetti = []
     }
 
     const onDown = (e: PointerEvent) => {
@@ -381,35 +450,59 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       setFeedback('Bóng đang bay…')
     }
 
-    const dom = renderer.domElement
+    const onCancel = () => {
+      state.isAiming = false
+      arrowMat.opacity = 0
+    }
+
     dom.addEventListener('pointerdown', onDown)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
 
-    const onResize = () => {
-      const w = Math.max(container.clientWidth, 1)
-      const h = Math.max(container.clientHeight, 1)
-      threeCam.aspect = w / h
-      threeCam.updateProjectionMatrix()
-      renderer.setSize(w, h)
-    }
-    const resizeObs = new ResizeObserver(onResize)
-    resizeObs.observe(container)
-
+    let contextLost = false
     let raf = 0
     let prev = performance.now()
 
+    const syncSize = () => {
+      const w = container.clientWidth
+      const h = container.clientHeight
+      if (w <= 0 || h <= 0) return false
+      threeCam.aspect = w / h
+      threeCam.updateProjectionMatrix()
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(w, h, false)
+      webglDiagRef.current.canvasWidth = dom.width
+      webglDiagRef.current.canvasHeight = dom.height
+      return true
+    }
+    syncSize()
+    const resizeObs = new ResizeObserver(() => { syncSize() })
+    resizeObs.observe(container)
+    window.addEventListener('resize', syncSize)
+
     const animate = (now: number) => {
+      if (contextLost) return
       raf = requestAnimationFrame(animate)
       const dt = Math.min((now - prev) / 1000, 0.05)
       prev = now
 
-      // Move goalkeeper faster as streak rises
-      const tSec = now / 1000
+      if (dom.width <= 1 || dom.height <= 1) {
+        syncSize()
+      }
+
+      if (state.resetRequested) {
+        state.resetRequested = false
+        clearConfetti()
+        resetBall()
+      }
+
+      // Smoothly advance goalkeeper phase without teleporting when streak changes
       const speed = 1.45 + Math.min(state.streak, 6) * 0.16
-      const kx = soccerKeeperWorldX(tSec, speed)
+      state.keeperPhase += dt * speed
+      const kx = soccerKeeperWorldX(state.keeperPhase, 1)
       keeperGroup.position.x = kx
-      keeperGroup.rotation.z = -Math.cos(tSec * speed) * 0.14
+      keeperGroup.rotation.z = -Math.cos(state.keeperPhase) * 0.14
 
       if (state.netShake > 0) {
         state.netShake = Math.max(0, state.netShake - dt * 3)
@@ -419,76 +512,127 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
       }
 
       if (state.ballState === 'flying') {
-        state.vel.y += SOCCER_GRAVITY * dt
-        state.vel.x += state.spinY * 0.14 * dt
-        ball.position.addScaledVector(state.vel, dt)
-        ball.rotation.x -= dt * 11
-        ball.rotation.y += state.spinY * dt * 1.4
+        // Fixed substepping (120Hz) prevents fast shots from tunneling through the goalkeeper or posts
+        const subDt = 1 / 120
+        let remaining = dt
+        while (remaining > 1e-6 && state.ballState === 'flying') {
+          const stepDt = Math.min(remaining, subDt)
+          remaining -= stepDt
 
-        // Floor bounce
-        if (ball.position.y < 0.2) {
-          ball.position.y = 0.2
-          state.vel.y = Math.abs(state.vel.y) * 0.45
-        }
+          state.vel.y += SOCCER_GRAVITY * stepDt
+          state.vel.x += state.spinY * 0.14 * stepDt
+          ball.position.addScaledVector(state.vel, stepDt)
+          ball.rotation.x -= stepDt * 11
+          ball.rotation.y += state.spinY * stepDt * 1.4
 
-        // Check goalkeeper block near goal plane
-        if (
-          ball.position.z <= SOCCER_GOAL_Z + 0.32 &&
-          ball.position.z >= SOCCER_GOAL_Z - 0.2 &&
-          Math.abs(ball.position.x - keeperGroup.position.x) <= 0.44 &&
-          ball.position.y <= 1.28
-        ) {
-          state.ballState = 'saved'
-          state.vel.z = Math.abs(state.vel.z) * 0.35
-          state.vel.x += (ball.position.x - keeperGroup.position.x) * 3
-          state.resetAt = now + 1150
-          setStreak(0)
-          setFeedback('🧤 Thủ môn cản phá xuất sắc! Thử góc khác nhé.')
-          soundEngine.triggerHaptic('medium')
-          if (state.soundEnabled) soundEngine.playBounce()
-        } else if (ball.position.z <= SOCCER_GOAL_Z) {
-          if (isSoccerInGoal(ball.position)) {
-            state.ballState = 'scored'
-            state.netShake = 1
-            state.vel.multiplyScalar(0.25)
-            state.resetAt = now + 1350
-            const nextStreak = state.streak + 1
-            const pts = nextStreak >= 3 ? 3 : 2
-            const nextScore = state.score + pts
-            setStreak(nextStreak)
-            setScore(nextScore)
-            if (nextScore > state.highScore) {
-              setHighScore(nextScore)
-              writeSoccerBest(nextScore)
-            }
-            setFeedback(nextStreak >= 3 ? `⚽ VÀO RỒI! Chuỗi ${nextStreak} (+${pts}) 🔥` : `⚽ VÀO LƯỚI! (+${pts} điểm)`)
-            spawnConfetti(new THREE.Vector3(ball.position.x, Math.max(0.6, ball.position.y), SOCCER_GOAL_Z))
-            soundEngine.triggerHaptic('success')
-            if (state.soundEnabled) {
-              soundEngine.playSwish()
-              soundEngine.playCheer()
-            }
-          } else {
+          // Floor bounce
+          if (ball.position.y < ballRadius) {
+            ball.position.y = ballRadius
+            state.vel.y = Math.abs(state.vel.y) * 0.45
+          }
+
+          // Goalpost & crossbar wood/metal collisions near goal line
+          const nearGoalPlane = Math.abs(ball.position.z - SOCCER_GOAL_Z) <= ballRadius + 0.07
+          const hitLeftPost = nearGoalPlane
+            && Math.abs(ball.position.x + SOCCER_GOAL_HALF_W) <= ballRadius + 0.06
+            && ball.position.y <= SOCCER_GOAL_HEIGHT + ballRadius
+          const hitRightPost = nearGoalPlane
+            && Math.abs(ball.position.x - SOCCER_GOAL_HALF_W) <= ballRadius + 0.06
+            && ball.position.y <= SOCCER_GOAL_HEIGHT + ballRadius
+          const hitCrossbar = nearGoalPlane
+            && Math.abs(ball.position.y - SOCCER_GOAL_HEIGHT) <= ballRadius + 0.06
+            && Math.abs(ball.position.x) <= SOCCER_GOAL_HALF_W + ballRadius
+
+          if (hitLeftPost || hitRightPost || hitCrossbar) {
             state.ballState = 'missed'
+            state.vel.z = Math.abs(state.vel.z) * 0.42
+            if (hitLeftPost) state.vel.x = Math.abs(state.vel.x) * 0.5 + 1.4
+            else if (hitRightPost) state.vel.x = -Math.abs(state.vel.x) * 0.5 - 1.4
+            else state.vel.y = Math.abs(state.vel.y) * 0.5 + 1.2
             state.resetAt = now + 1150
             setStreak(0)
-            setFeedback('Trượt khung thành! Vuốt nhẹ hơn hoặc căn lại hướng.')
+            setFeedback(hitCrossbar ? '💥 Dội xà ngang! Hạ lực vuốt xuống một chút nhé.' : '💥 Dội cột dọc! Căn lại hướng sút nhé.')
+            soundEngine.triggerHaptic('medium')
+            if (state.soundEnabled) soundEngine.playRimHit()
+            break
+          }
+
+          // Check goalkeeper block near goal plane
+          if (
+            ball.position.z <= SOCCER_GOAL_Z + 0.34 &&
+            ball.position.z >= SOCCER_GOAL_Z - 0.16 &&
+            Math.abs(ball.position.x - keeperGroup.position.x) <= 0.44 &&
+            ball.position.y <= 1.38
+          ) {
+            state.ballState = 'saved'
+            state.vel.z = Math.abs(state.vel.z) * 0.35
+            state.vel.x += (ball.position.x - keeperGroup.position.x) * 3
+            state.resetAt = now + 1150
+            setStreak(0)
+            setFeedback('🧤 Thủ môn cản phá xuất sắc! Thử góc khác nhé.')
             soundEngine.triggerHaptic('medium')
             if (state.soundEnabled) soundEngine.playBounce()
+            break
+          }
+
+          if (ball.position.z <= SOCCER_GOAL_Z) {
+            if (isSoccerInGoal(ball.position)) {
+              state.ballState = 'scored'
+              state.netShake = 1
+              state.vel.multiplyScalar(0.28)
+              state.resetAt = now + 1350
+              const nextStreak = state.streak + 1
+              const pts = nextStreak >= 3 ? 3 : 2
+              const nextScore = state.score + pts
+              setStreak(nextStreak)
+              setScore(nextScore)
+              if (nextScore > state.highScore) {
+                setHighScore(nextScore)
+                writeSoccerBest(nextScore)
+              }
+              setFeedback(nextStreak >= 3 ? `⚽ VÀO RỒI! Chuỗi ${nextStreak} (+${pts}) 🔥` : `⚽ VÀO LƯỚI! (+${pts} điểm)`)
+              spawnConfetti(new THREE.Vector3(ball.position.x, Math.max(0.6, ball.position.y), SOCCER_GOAL_Z))
+              soundEngine.triggerHaptic('success')
+              if (state.soundEnabled) {
+                soundEngine.playSwish()
+                soundEngine.playCheer()
+              }
+            } else {
+              state.ballState = 'missed'
+              state.resetAt = now + 1150
+              setStreak(0)
+              setFeedback('Trượt rồi! Vuốt nhẹ hơn hoặc căn lại hướng.')
+              soundEngine.triggerHaptic('medium')
+              if (state.soundEnabled) soundEngine.playBounce()
+            }
+            break
           }
         }
       } else if (state.ballState !== 'idle') {
         ball.position.addScaledVector(state.vel, dt)
         state.vel.multiplyScalar(0.92)
-        if (ball.position.y > 0.2) {
+        // Catch scored balls inside the back & side nets
+        if (state.ballState === 'scored') {
+          const backLimit = SOCCER_GOAL_Z - 0.95 + ballRadius
+          if (ball.position.z < backLimit) {
+            ball.position.z = backLimit
+            state.vel.z = Math.abs(state.vel.z) * 0.2
+          }
+          const sideLimit = SOCCER_GOAL_HALF_W - ballRadius
+          if (Math.abs(ball.position.x) > sideLimit) {
+            ball.position.x = Math.sign(ball.position.x) * sideLimit
+            state.vel.x *= -0.25
+          }
+        }
+        if (ball.position.y > ballRadius) {
           state.vel.y += SOCCER_GRAVITY * dt
-          ball.position.y = Math.max(0.2, ball.position.y)
+          ball.position.y = Math.max(ballRadius, ball.position.y)
         }
         if (now >= state.resetAt) {
           resetBall()
         }
       } else {
-        // Gentle idle bob
+        // Gentle idle spin
         ball.rotation.y += dt * 0.8
       }
 
@@ -507,95 +651,184 @@ export function SoccerGame({ onClose }: SoccerGameProps) {
         }
       }
 
-      renderer.render(scene, threeCam)
+      if (container.clientWidth > 0 && container.clientHeight > 0 && !contextLost) {
+        renderer.render(scene, threeCam)
+        webglDiagRef.current.canvasWidth = dom.width
+        webglDiagRef.current.canvasHeight = dom.height
+        webglDiagRef.current.renderedFrames += 1
+      }
     }
+
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      contextLost = true
+      webglDiagRef.current.contextLost = true
+      cancelAnimationFrame(raf)
+      setWebglError('Kết nối đồ họa 3D (WebGL) tạm bị gián đoạn. Bấm Tải lại sân 3D để tiếp tục.')
+    }
+
+    const onContextRestored = () => {
+      contextLost = false
+      webglDiagRef.current.contextLost = false
+      setWebglError(null)
+      syncSize()
+      prev = performance.now()
+      raf = requestAnimationFrame(animate)
+    }
+
+    dom.addEventListener('webglcontextlost', onContextLost, false)
+    dom.addEventListener('webglcontextrestored', onContextRestored, false)
     raf = requestAnimationFrame(animate)
 
     return () => {
       cancelAnimationFrame(raf)
       resizeObs.disconnect()
+      window.removeEventListener('resize', syncSize)
       dom.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      dom.removeEventListener('webglcontextlost', onContextLost)
+      dom.removeEventListener('webglcontextrestored', onContextRestored)
+      state.isAiming = false
+      state.ballState = 'idle'
+      state.confetti = []
+      pitchMatRef.current = null
       disposeScene(scene)
       renderer.dispose()
+      try {
+        const gl = renderer.getContext()
+        if (gl && !gl.isContextLost()) renderer.forceContextLoss()
+      } catch {
+        // Ignore context-loss cleanup errors
+      }
       dom.remove()
     }
-  }, [camera.active])
+  }, [renderAttempt])
 
   function resetMatch() {
+    stateRef.current.resetRequested = true
     setScore(0)
     setStreak(0)
     setFeedback('Vuốt lên để sút phạt đền 3D!')
   }
 
   return (
-    <div className="relative flex h-[min(72svh,36rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-xl border border-border bg-gradient-to-b from-emerald-950 via-slate-950 to-slate-950 text-white select-none">
+    <div
+      data-game-stage="true"
+      className="relative flex h-[min(68svh,34rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-[#e4f2ec] via-[#eef3f6] to-[#d5e8df] text-slate-900 select-none dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/70 dark:text-white"
+    >
       <video
         ref={videoRef}
         playsInline
         muted
         autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+        className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`}
       />
       {camera.active && <div className="pointer-events-none absolute inset-0 bg-black/20" aria-hidden="true" />}
       <div ref={containerRef} className="absolute inset-0 size-full touch-none" aria-label="Trò chơi 3D Sút phạt đền AR" />
 
-      <div className="relative z-10 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/40 to-transparent p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1 font-bold text-emerald-300">
+      {webglError && (
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center text-white">
+          <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
+          <Button
+            variant="outline"
+            className="min-h-11 border-white/30 bg-white/10 text-white hover:bg-white/20"
+            onClick={() => {
+              setWebglError(null)
+              setRenderAttempt((n) => n + 1)
+            }}
+          >
+            <RotateCcw size={16} aria-hidden="true" />Tải lại sân 3D
+          </Button>
+        </div>
+      )}
+
+      <div className="relative z-10 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-900/75 via-slate-900/35 to-transparent p-3 text-white">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
             <Trophy size={15} aria-hidden="true" />
             <span className="text-xs sm:text-sm">Điểm:</span>
             <span className="text-base tabular-nums sm:text-lg">{score}</span>
           </div>
           {highScore > 0 && (
-            <div className="rounded-lg border border-white/20 bg-black/50 px-2.5 py-1 text-xs text-white/85 tabular-nums">
-              Kỷ lục: {highScore}
+            <div className="rounded-lg border border-white/20 bg-slate-950/80 px-2.5 py-1 text-xs text-white/95 tabular-nums shadow-sm backdrop-blur-sm">
+              Kỷ lục máy này: {highScore}
             </div>
           )}
           {streak > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300 motion-safe:animate-pulse">
+            <div className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-amber-300 shadow-sm backdrop-blur-sm">
               <Sparkles size={13} aria-hidden="true" />Chuỗi: {streak}🔥
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button variant="ghost" className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20"
-            onClick={() => setSoundEnabled((v) => !v)} aria-label={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}>
+        <div data-game-hud="true" className="flex items-start gap-2">
+          <Button
+            variant="ghost"
+            data-hud-round="true"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
+            onClick={() => setSoundEnabled((v) => !v)}
+            aria-label={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
+          >
             {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span className="text-[10px] leading-none font-medium">Âm thanh</span>
           </Button>
-          <Button variant="ghost" onClick={camera.toggle} aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-            className={`size-8 min-h-0 rounded-full p-0 ${camera.active ? 'bg-primary text-primary-foreground' : 'bg-white/10 text-white hover:bg-white/20'}`}>
+          <Button
+            variant="ghost"
+            data-hud-round="true"
+            onClick={camera.toggle}
+            aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
+            className={`h-auto min-h-11 flex-col gap-0.5 rounded-full border px-2.5 py-1.5 shadow-sm backdrop-blur-sm ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}
+          >
             <Camera size={15} />
+            <span className="text-[10px] leading-none font-medium">Camera</span>
           </Button>
-          {camera.active && (
-            <Button variant="ghost" onClick={camera.flip} aria-label="Đổi camera trước/sau"
-              className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20">
-              <SwitchCamera size={15} />
-            </Button>
-          )}
-          <Button variant="ghost" className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20"
-            onClick={resetMatch} aria-label="Chơi lại">
+          <Button
+            variant="ghost"
+            data-hud-round="true"
+            disabled={!camera.active}
+            onClick={camera.flip}
+            aria-label="Đổi camera trước/sau"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50"
+          >
+            <SwitchCamera size={15} />
+            <span className="text-[10px] leading-none font-medium">Đổi cam</span>
+          </Button>
+          <Button
+            variant="ghost"
+            data-hud-round="true"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
+            onClick={resetMatch}
+            aria-label="Chơi lại"
+          >
             <RotateCcw size={15} />
+            <span className="text-[10px] leading-none font-medium">Chơi lại</span>
           </Button>
           {onClose && (
-            <Button variant="ghost" className="size-8 min-h-0 rounded-full bg-white/10 p-0 text-white hover:bg-white/20"
-              onClick={onClose} aria-label="Đóng trò chơi">
+            <Button
+              variant="ghost"
+              className="size-11 min-h-11 rounded-full border border-white/20 bg-slate-950/75 p-0 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
+              onClick={onClose}
+              aria-label="Đóng trò chơi"
+            >
               <X size={15} />
             </Button>
           )}
         </div>
       </div>
 
-      <div className="pointer-events-none relative z-10 mt-1 flex flex-col items-center px-4">
-        <div role="status" className="rounded-full border border-white/20 bg-black/70 px-4 py-1.5 text-center text-xs font-medium text-emerald-300 shadow-lg backdrop-blur">
+      {/* Feedback Banner placed at TOP so it never overlaps the soccer ball */}
+      <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex justify-center px-4">
+        <div role="status" className="rounded-full border border-white/25 bg-slate-950/85 px-4 py-1.5 text-center text-xs font-semibold text-emerald-300 shadow-lg backdrop-blur-md">
           {feedback}
         </div>
-        {camera.error && <p className="mt-1 text-[11px] text-rose-300">{camera.error}</p>}
       </div>
 
-      <div className="pointer-events-none relative z-10 mt-auto pb-3 text-center text-xs text-white/75 drop-shadow">
-        ⬆ Vuốt lên & sang trái/phải để sút xoáy đánh lừa thủ môn
+      <div className="pointer-events-none relative z-10 mt-auto flex flex-col items-center gap-1 px-4 pb-3">
+        {camera.error && <p className="text-[11px] text-rose-700 dark:text-rose-300">{camera.error}</p>}
+        <p className="rounded-full border border-white/15 bg-slate-950/80 px-3 py-1 text-center text-[11px] text-white/95 backdrop-blur-sm">
+          ⬆ Vuốt lên &amp; sang trái/phải để sút xoáy đánh lừa thủ môn
+        </p>
       </div>
     </div>
   )
