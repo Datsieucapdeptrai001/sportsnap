@@ -38,6 +38,8 @@ export function SportRuleDrawer({
   return (
     <dialog
       ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
       aria-label={`Luật nhanh môn ${rule.name}`}
       onCancel={(event) => {
         event.preventDefault()
@@ -64,7 +66,7 @@ export function SportRuleDrawer({
           <div className="min-w-0">
             <h2 className="truncate text-lg font-bold tracking-tight">{rule.name}</h2>
             <p className="truncate text-xs text-muted-foreground">
-              {rule.key} · {rule.federation}
+              {rule.federation} · {rule.catLabel}
             </p>
           </div>
         </div>

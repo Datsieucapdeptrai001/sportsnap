@@ -10,14 +10,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     BASE_DIR=/app \
+    PYTHONPATH=/app:/app/backend \
     BULK_TEMP_DIR=/app/backend/tmp/bulk
 WORKDIR /app/backend
 COPY backend/requirements.txt ./requirements.txt
 RUN python -m pip install --no-cache-dir -r requirements.txt
 RUN groupadd --gid 10001 sportsnap \
     && useradd --uid 10001 --gid sportsnap --create-home sportsnap \
-    && mkdir -p /app/backend/tmp/bulk \
-    && chown -R sportsnap:sportsnap /app/backend/tmp
+    && mkdir -p /app/backend/tmp/bulk /app/data \
+    && chown -R sportsnap:sportsnap /app/backend/tmp /app/data
+COPY sportsnap_lib/ /app/sportsnap_lib/
 COPY backend/ ./
 COPY --from=frontend-build /build/frontend/dist /app/frontend/dist
 USER sportsnap

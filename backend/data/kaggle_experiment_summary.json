@@ -1,279 +1,1579 @@
 {
-  "dataset": "kienmaitrung287/sportsnap-clean-6900 (v2 clean, 6900 images, 20 classes, 0 leakage)",
-  "class_names": [
-    "american football",
-    "archery",
-    "baseball",
-    "basketball",
-    "boxing",
-    "canoe slamon",
-    "field hockey",
-    "figure skating women",
-    "formula 1 racing",
-    "golf",
-    "high jump",
-    "hockey",
-    "olympic wrestling",
-    "polo",
-    "roller derby",
-    "soccer",
-    "swimming",
-    "tennis",
-    "uneven bars",
-    "volleyball"
-  ],
-  "main_v3_verified": {
-    "CNN_Scratch": {
-      "val_acc": 0.8767,
-      "val_loss": 1.0589,
-      "best_epoch": 42,
-      "test_acc": 0.834,
-      "test_macro_f1": 0.83
+  "run_info": {
+    "started_at": "2026-12-04T08:08:01",
+    "tensorflow": "2.21.0",
+    "keras": "3.13.2",
+    "sklearn": "1.6.1",
+    "python": "3.13.16",
+    "gpus": [
+      "/physical_device:GPU:0",
+      "/physical_device:GPU:1"
+    ],
+    "seed": 42,
+    "finished_at": "2026-12-04T09:41:55"
+  },
+  "config": {
+    "data_root": "/kaggle/input/datasets/kienmaitrung287/sportsnap-v4-6900/sports-classification",
+    "img_size": [
+      224,
+      224
+    ],
+    "batch_size": 32,
+    "label_smoothing": 0.1,
+    "event_sim_threshold": 0.9,
+    "kfold": {
+      "k": 5,
+      "model": "ResNet18",
+      "grouped": true,
+      "epochs": [
+        6,
+        15
+      ]
     },
-    "MobileNetV2": {
-      "val_acc": 0.9867,
-      "val_loss": 0.7702,
-      "best_epoch": 23,
-      "head_test_acc": 0.916,
-      "test_acc": 0.966,
-      "test_tta_acc": 0.96,
-      "test_macro_f1": 0.97,
-      "deploy_mb": 9.72
-    },
-    "ResNet50": {
-      "val_acc": 0.98,
-      "val_loss": 0.7371,
-      "best_epoch": 20,
-      "head_test_acc": 0.942,
-      "test_acc": 0.978,
-      "test_tta_acc": 0.982,
-      "test_macro_f1": 0.98
-    },
-    "Ensemble_MNV2_ResNet50": {
-      "test_acc": 0.986,
-      "test_tta_acc": 0.986
-    },
-    "kfold_5_resnet50": {
-      "n_total": 6800,
-      "folds": [
-        0.9743,
-        0.9772,
-        0.9824,
-        0.9743,
-        0.9735
+    "multi_seeds": {
+      "MobileNetV2": [
+        42,
+        100,
+        101,
+        102,
+        103,
+        104
       ],
-      "mean": 0.9763,
-      "std": 0.0033,
-      "oof_macro_f1": 0.98
-    }
-  },
-  "multi_seed": {
-    "MobileNetV2": {
-      "acc_mean": 0.9544,
-      "acc_std": 0.0062,
-      "f1_mean": 0.954,
-      "f1_std": 0.0065,
-      "runs": [
-        [
-          0.95,
-          0.9495
-        ],
-        [
-          0.952,
-          0.9511
-        ],
-        [
-          0.962,
-          0.9619
-        ],
-        [
-          0.948,
-          0.9474
-        ],
-        [
-          0.96,
-          0.96
-        ]
+      "ResNet50": [
+        42,
+        100,
+        101,
+        102
+      ],
+      "ResNet18": [
+        42,
+        100,
+        101,
+        102
+      ],
+      "CNN_Scratch": [
+        42,
+        100,
+        101,
+        102,
+        103,
+        104
       ]
     },
-    "ResNet50": {
-      "acc_mean": 0.9727,
-      "acc_std": 0.0012,
-      "f1_mean": 0.9728,
-      "f1_std": 0.001,
-      "runs": [
-        [
-          0.972,
-          0.9722
-        ],
-        [
-          0.972,
-          0.9721
-        ],
-        [
-          0.974,
-          0.9739
-        ]
-      ]
-    },
-    "CNN_Scratch": {
-      "acc_mean": 0.8532,
-      "acc_std": 0.0052,
-      "f1_mean": 0.8543,
-      "f1_std": 0.0049,
-      "runs": [
-        [
-          0.85,
-          0.8514
-        ],
-        [
-          0.858,
-          0.8599
-        ],
-        [
-          0.858,
-          0.8572
-        ],
-        [
-          0.854,
-          0.8554
-        ],
-        [
-          0.846,
-          0.8474
-        ]
-      ]
+    "quick_test": false,
+    "full_epochs": true,
+    "dedup_train": true,
+    "leak_cos_threshold": 0.9,
+    "flags": {
+      "RUN_EMBED_CHECK": true,
+      "RUN_KFOLD": true,
+      "RUN_MULTI_SEED": true,
+      "RUN_MULTI_SEED_CNN": true,
+      "RUN_FROZEN_LONG": true,
+      "RUN_CNN_V2": true,
+      "RUN_EXTENDED_TEST": true,
+      "RUN_PHASH_CHECK": true,
+      "RUN_CALIBRATION": true,
+      "RUN_ABLATION": true
     }
   },
-  "extended_test_20pct": {
-    "n": 1200,
-    "acc": 0.9658,
-    "macro_f1": 0.966,
-    "wilson_95_ci": [
-      0.954,
-      0.9747
-    ]
+  "dataset_fingerprint": {
+    "all": "5b151517aafbea38",
+    "test": "9b40f7d26633bc2f",
+    "method": "sha1(split/đường dẫn|md5 nội dung từng ảnh)",
+    "exact_dup_train_vs_valid_test": 0,
+    "exact_dup_valid_test": 0
+  },
+  "embedding_check": {
+    "threshold": 0.9,
+    "n_groups": 6800,
+    "n_groups_size_ge2": 0,
+    "largest_group": 1,
+    "groups_spanning_splits": 0,
+    "nearest_train_similarity": {
+      "anh-ngoai": {
+        "n": 100,
+        "cos>=0.95": 0,
+        "cos>=0.9": 0,
+        "median_nn_cos": 0.715
+      },
+      "test": {
+        "n": 500,
+        "cos>=0.95": 0,
+        "cos>=0.9": 0,
+        "median_nn_cos": 0.7234
+      },
+      "valid": {
+        "n": 300,
+        "cos>=0.95": 0,
+        "cos>=0.9": 0,
+        "median_nn_cos": 0.7283
+      },
+      "train->train (tham chiếu)": {
+        "n": 6000,
+        "cos>=0.95": 0,
+        "cos>=0.9": 0,
+        "median_nn_cos": 0.7428
+      }
+    }
   },
   "phash_check": {
     "near_pairs_le_5": 0,
-    "bad_test_removed": 0,
-    "clean_test_n": 500,
-    "clean_acc": 0.966,
-    "clean_macro_f1": 0.9662
+    "bad_test": 0,
+    "valid_test_pairs": 0,
+    "bad_valid": 0
   },
-  "anh_ngoai": {
-    "model": "MobileNetV2",
-    "n": 100,
-    "top1": 0.92,
-    "top1_correct": 92,
-    "top5": 0.99,
-    "top5_correct": 99,
-    "per_class": {
-      "american football": "4/5",
-      "archery": "4/5",
-      "baseball": "5/5",
-      "basketball": "5/5",
-      "boxing": "5/5",
-      "canoe slamon": "5/5",
-      "field hockey": "2/5",
-      "figure skating women": "5/5",
-      "formula 1 racing": "5/5",
-      "golf": "5/5",
-      "high jump": "4/5",
-      "hockey": "5/5",
-      "olympic wrestling": "4/5",
-      "polo": "5/5",
-      "roller derby": "5/5",
-      "soccer": "4/5",
-      "swimming": "5/5",
-      "tennis": "5/5",
-      "uneven bars": "5/5",
-      "volleyball": "5/5"
+  "train_dedup": {
+    "enabled": true,
+    "cos_threshold": 0.9,
+    "max_sim_valid_test_to_train_after": 0.8471,
+    "phash_pairs_after": 0,
+    "excluded": 0,
+    "train_used": 6000,
+    "excluded_per_class": {}
+  },
+  "test_lock": {
+    "locked_at": "2026-12-04T08:18:11",
+    "test_fingerprint": "9b40f7d26633bc2f",
+    "dataset_fingerprint": "5b151517aafbea38",
+    "train_files_fingerprint": "d603e237ec93111a",
+    "n_test": 500,
+    "n_train_used": 6000,
+    "event_sim_threshold": 0.9,
+    "leak_cos_threshold": 0.9,
+    "phash_max_hamming": 5,
+    "train_excluded": 0,
+    "valid_test_linked_test_images": 0
+  },
+  "run_marker": {
+    "run_id": "14e750492fc9",
+    "quick_test": false,
+    "full_epochs": true,
+    "dataset_fp": "5b151517aafbea38",
+    "config_fp": "5af0ba397d9b0075",
+    "created": "2026-12-03T11:37:16",
+    "md5": {
+      "cnn_scratch_best.keras": "3de0b72c0cfe9473982aba0b3875ac29",
+      "MobileNetV2_head_best.keras": "709aef2247353be9fa0d5cfc7c58818f",
+      "MobileNetV2_finetune_best.keras": "47d2040b2b6dacdc9d7167ba9fe1bb6e",
+      "ResNet50_head_best.keras": "ed2958971c97a885e5612ccbb7bbd003",
+      "ResNet50_finetune_best.keras": "0cd126234d366570b2e4e480c5fab81e",
+      "ResNet18_head_best.keras": "77807c302ee2047b03f07dc00648df5b",
+      "ResNet18_finetune_best.keras": "f598357a9cf19209671647b56df6ebf5"
     }
   },
-  "anh_ngoai_resnet50": {
-    "model": "ResNet50",
-    "n": 100,
-    "top1": 0.96,
-    "top1_correct": 96,
-    "top5": 1.0,
-    "top5_correct": 100,
-    "per_class": {
-      "american football": "5/5",
-      "archery": "5/5",
-      "baseball": "5/5",
-      "basketball": "5/5",
-      "boxing": "5/5",
-      "canoe slamon": "5/5",
-      "field hockey": "5/5",
-      "figure skating women": "5/5",
-      "formula 1 racing": "5/5",
-      "golf": "5/5",
-      "high jump": "5/5",
-      "hockey": "5/5",
-      "olympic wrestling": "5/5",
-      "polo": "5/5",
-      "roller derby": "5/5",
-      "soccer": "2/5",
-      "swimming": "5/5",
-      "tennis": "4/5",
-      "uneven bars": "5/5",
-      "volleyball": "5/5"
-    }
-  },
-  "anh_ngoai_cnn_scratch": {
-    "model": "CNN_Scratch",
-    "n": 100,
-    "top1": 0.82,
-    "top1_correct": 82,
-    "top5": 0.99,
-    "top5_correct": 99,
-    "per_class": {
-      "american football": "4/5",
-      "archery": "3/5",
-      "baseball": "5/5",
-      "basketball": "5/5",
-      "boxing": "5/5",
-      "canoe slamon": "5/5",
-      "field hockey": "2/5",
-      "figure skating women": "5/5",
-      "formula 1 racing": "5/5",
-      "golf": "4/5",
-      "high jump": "2/5",
-      "hockey": "4/5",
-      "olympic wrestling": "5/5",
-      "polo": "5/5",
-      "roller derby": "4/5",
-      "soccer": "2/5",
-      "swimming": "5/5",
-      "tennis": "4/5",
-      "uneven bars": "4/5",
-      "volleyball": "4/5"
-    }
-  },
-  "cpu_benchmark": {
-    "MobileNetV2": {
-      "file": "MobileNetV2_deploy.keras",
-      "cpu_ms": 193.24,
-      "size_mb": 9.72
+  "training": {
+    "best_epoch_total": {
+      "CNN_Scratch": 49,
+      "MobileNetV2": 34,
+      "ResNet50": 33,
+      "ResNet18": 29
     },
+    "epochs_run": {
+      "CNN_Scratch": 50,
+      "MobileNetV2": 35,
+      "ResNet50": 35,
+      "ResNet18": 35
+    },
+    "train_seconds": {
+      "CNN_Scratch": 2477.5,
+      "MobileNetV2": 1705.8,
+      "ResNet50": 2137.1,
+      "ResNet18": 1861.5
+    }
+  },
+  "main_run_seed42": {
     "ResNet50": {
-      "file": "ResNet50_finetune_best.keras",
-      "cpu_ms": 333.6,
-      "size_mb": 233.0
+      "test_acc": 0.974,
+      "test_correct": "487/500",
+      "wilson_95": [
+        0.956,
+        0.9847
+      ],
+      "test_macro_f1": 0.9737
+    },
+    "ResNet18": {
+      "test_acc": 0.958,
+      "test_correct": "479/500",
+      "wilson_95": [
+        0.9366,
+        0.9724
+      ],
+      "test_macro_f1": 0.9583
+    },
+    "MobileNetV2": {
+      "test_acc": 0.966,
+      "test_correct": "483/500",
+      "wilson_95": [
+        0.9462,
+        0.9787
+      ],
+      "test_macro_f1": 0.9661
     },
     "CNN_Scratch": {
-      "file": "cnn_scratch_best.keras",
-      "cpu_ms": 58.81,
-      "size_mb": 7.86
+      "test_acc": 0.824,
+      "test_correct": "412/500",
+      "wilson_95": [
+        0.7882,
+        0.8549
+      ],
+      "test_macro_f1": 0.8258
     }
   },
+  "head_only_frozen_test_accuracy": {
+    "MobileNetV2": 0.91,
+    "ResNet50": 0.96,
+    "ResNet18": 0.916
+  },
+  "mcnemar_test": [
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "ResNet18",
+      "A đúng, B sai": 16,
+      "A sai, B đúng": 8,
+      "p (McNemar)": 0.1516,
+      "p (Holm)": 0.4548
+    },
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "MobileNetV2",
+      "A đúng, B sai": 15,
+      "A sai, B đúng": 11,
+      "p (McNemar)": 0.5572,
+      "p (Holm)": 1.0
+    },
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 82,
+      "A sai, B đúng": 7,
+      "p (McNemar)": 0.0,
+      "p (Holm)": 0.0
+    },
+    {
+      "Mô hình A": "ResNet18",
+      "Mô hình B": "MobileNetV2",
+      "A đúng, B sai": 10,
+      "A sai, B đúng": 14,
+      "p (McNemar)": 0.5413,
+      "p (Holm)": 1.0
+    },
+    {
+      "Mô hình A": "ResNet18",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 73,
+      "A sai, B đúng": 6,
+      "p (McNemar)": 0.0,
+      "p (Holm)": 0.0
+    },
+    {
+      "Mô hình A": "MobileNetV2",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 77,
+      "A sai, B đúng": 6,
+      "p (McNemar)": 0.0,
+      "p (Holm)": 0.0
+    }
+  ],
+  "tta_and_ensemble": {
+    "tta_decision_on_valid": {
+      "CNN_Scratch": true,
+      "MobileNetV2": true,
+      "ResNet50": false,
+      "ResNet18": true
+    },
+    "tta_table": [
+      {
+        "Mô hình": "CNN_Scratch",
+        "Val acc": 0.8567,
+        "Val acc + TTA": 0.8667,
+        "Chọn TTA": true,
+        "Test acc": 0.824,
+        "Test acc + TTA": 0.828
+      },
+      {
+        "Mô hình": "MobileNetV2",
+        "Val acc": 0.9767,
+        "Val acc + TTA": 0.9833,
+        "Chọn TTA": true,
+        "Test acc": 0.966,
+        "Test acc + TTA": 0.964
+      },
+      {
+        "Mô hình": "ResNet50",
+        "Val acc": 0.9767,
+        "Val acc + TTA": 0.9733,
+        "Chọn TTA": false,
+        "Test acc": 0.974,
+        "Test acc + TTA": 0.976
+      },
+      {
+        "Mô hình": "ResNet18",
+        "Val acc": 0.96,
+        "Val acc + TTA": 0.9733,
+        "Chọn TTA": true,
+        "Test acc": 0.958,
+        "Test acc + TTA": 0.96
+      }
+    ],
+    "ensemble_w_mobilenetv2_on_valid": 0.6,
+    "ensemble_test_acc": 0.978,
+    "ensemble_avg_noTTA_test_acc": 0.984,
+    "ensemble_vs_resnet50_mcnemar": {
+      "b": 9,
+      "c": 7,
+      "p": 0.8036
+    }
+  },
+  "event_separation_evidence": {
+    "test_lock_verified": true,
+    "test_locked_at": "2026-12-04T08:18:11",
+    "evaluated_at": "2026-12-04T08:20:30",
+    "dataset_fingerprint": "5b151517aafbea38",
+    "run_id": "14e750492fc9",
+    "train_excluded": 0,
+    "phash_test_train_pairs_after": 0,
+    "test_max_sim_to_train": 0.8471,
+    "test_median_sim_to_train": 0.7234,
+    "accuracy_by_similarity_bin": [
+      {
+        "Độ giống với ảnh train gần nhất": "thấp (0.00–0.70)",
+        "Số ảnh test": 168,
+        "ResNet50": 0.9702,
+        "ResNet18": 0.9226,
+        "MobileNetV2": 0.9464,
+        "CNN_Scratch": 0.7321
+      },
+      {
+        "Độ giống với ảnh train gần nhất": "vừa (0.70–0.75)",
+        "Số ảnh test": 165,
+        "ResNet50": 0.9879,
+        "ResNet18": 0.9697,
+        "MobileNetV2": 0.9697,
+        "CNN_Scratch": 0.8485
+      },
+      {
+        "Độ giống với ảnh train gần nhất": "cao (0.75–0.85)",
+        "Số ảnh test": 167,
+        "ResNet50": 0.9641,
+        "ResNet18": 0.982,
+        "MobileNetV2": 0.982,
+        "CNN_Scratch": 0.8922
+      },
+      {
+        "Độ giống với ảnh train gần nhất": "[toàn bộ, bỏ 0 ảnh cùng sự kiện với valid]",
+        "Số ảnh test": 500,
+        "ResNet50": 0.974,
+        "ResNet18": 0.958,
+        "MobileNetV2": 0.966,
+        "CNN_Scratch": 0.824
+      }
+    ],
+    "corr_correct_vs_sim_MobileNetV2": 0.084,
+    "corr_correct_vs_sim_ResNet18": 0.12
+  },
+  "val_accuracy": {
+    "CNN_Scratch": 0.8567,
+    "MobileNetV2": 0.9767,
+    "ResNet50": 0.9767,
+    "ResNet18": 0.96
+  },
+  "val_loss": {
+    "CNN_Scratch": 1.0785,
+    "MobileNetV2": 0.7679,
+    "ResNet50": 0.7254,
+    "ResNet18": 0.7994
+  },
+  "selected_best_model": "ResNet50",
+  "deploy": {
+    "model": "ResNet50",
+    "rule": "Accuracy validation cao nhất (hòa thì val_loss thấp hơn); quy tắc đặt trước, không dùng tập test",
+    "val_correct": "293/300",
+    "tta": false,
+    "file": "sportsnap_best_model.keras",
+    "size_mb": 95.17,
+    "md5": "bae1bf96024c941223c40eb391ee3f12"
+  },
+  "by_source": {
+    "csv": "nguon_anh_them.csv",
+    "match_level": "split/lop/file",
+    "counts": {
+      "test|ban_dau": 279,
+      "test|bo_sung_co_nguon": 221,
+      "train|ban_dau": 2942,
+      "train|bo_sung_co_nguon": 3058,
+      "valid|ban_dau": 223,
+      "valid|bo_sung_co_nguon": 77
+    },
+    "test_accuracy": [
+      {
+        "Mô hình": "CNN_Scratch",
+        "Nguồn": "ban_dau",
+        "n": 279,
+        "Accuracy": 0.8996,
+        "Wilson 95%": "[0.859; 0.930]"
+      },
+      {
+        "Mô hình": "CNN_Scratch",
+        "Nguồn": "bo_sung_co_nguon",
+        "n": 221,
+        "Accuracy": 0.7285,
+        "Wilson 95%": "[0.666; 0.783]"
+      },
+      {
+        "Mô hình": "MobileNetV2",
+        "Nguồn": "ban_dau",
+        "n": 279,
+        "Accuracy": 0.9857,
+        "Wilson 95%": "[0.964; 0.994]"
+      },
+      {
+        "Mô hình": "MobileNetV2",
+        "Nguồn": "bo_sung_co_nguon",
+        "n": 221,
+        "Accuracy": 0.9412,
+        "Wilson 95%": "[0.902; 0.965]"
+      },
+      {
+        "Mô hình": "ResNet18",
+        "Nguồn": "ban_dau",
+        "n": 279,
+        "Accuracy": 0.9677,
+        "Wilson 95%": "[0.940; 0.983]"
+      },
+      {
+        "Mô hình": "ResNet18",
+        "Nguồn": "bo_sung_co_nguon",
+        "n": 221,
+        "Accuracy": 0.9457,
+        "Wilson 95%": "[0.908; 0.969]"
+      },
+      {
+        "Mô hình": "ResNet50",
+        "Nguồn": "ban_dau",
+        "n": 279,
+        "Accuracy": 0.9821,
+        "Wilson 95%": "[0.959; 0.992]"
+      },
+      {
+        "Mô hình": "ResNet50",
+        "Nguồn": "bo_sung_co_nguon",
+        "n": 221,
+        "Accuracy": 0.9638,
+        "Wilson 95%": "[0.930; 0.982]"
+      }
+    ]
+  },
+  "kfold": {
+    "model": "ResNet18",
+    "k": 5,
+    "split": "nhom",
+    "epochs": [
+      6,
+      15
+    ],
+    "total_images": 6000,
+    "data": "chỉ tập train (đã loại ảnh trùng với valid/test)",
+    "fold_acc": [
+      0.9633,
+      0.9617,
+      0.965,
+      0.9458,
+      0.9533
+    ],
+    "mean": 0.9578,
+    "std_ddof1": 0.0081,
+    "oof_acc": 0.9578,
+    "oof_macro_f1": 0.9577,
+    "top_confusions": [
+      [
+        17,
+        "volleyball",
+        "basketball"
+      ],
+      [
+        12,
+        "field hockey",
+        "tennis"
+      ],
+      [
+        12,
+        "soccer",
+        "american football"
+      ],
+      [
+        12,
+        "volleyball",
+        "tennis"
+      ],
+      [
+        11,
+        "olympic wrestling",
+        "basketball"
+      ],
+      [
+        10,
+        "golf",
+        "archery"
+      ],
+      [
+        9,
+        "uneven bars",
+        "high jump"
+      ],
+      [
+        8,
+        "soccer",
+        "field hockey"
+      ],
+      [
+        6,
+        "uneven bars",
+        "archery"
+      ],
+      [
+        5,
+        "baseball",
+        "golf"
+      ]
+    ]
+  },
+  "multi_seed": {
+    "CNN_Scratch": {
+      "Mô hình": "CNN_Scratch",
+      "Số seed": 6,
+      "Seeds": "42,100,101,102,103,104",
+      "Test acc TB": 0.8363,
+      "SD": 0.009,
+      "CI95 của TB": "[0.8269; 0.8458]",
+      "Min": 0.82,
+      "Max": 0.844,
+      "Macro-F1 TB": 0.8363,
+      "Val acc TB": 0.8533,
+      "Epoch tốt nhất (TB)": 41.8
+    },
+    "MobileNetV2": {
+      "Mô hình": "MobileNetV2",
+      "Số seed": 6,
+      "Seeds": "42,100,101,102,103,104",
+      "Test acc TB": 0.9533,
+      "SD": 0.0064,
+      "CI95 của TB": "[0.9466; 0.9601]",
+      "Min": 0.948,
+      "Max": 0.966,
+      "Macro-F1 TB": 0.9529,
+      "Val acc TB": 0.97,
+      "Epoch tốt nhất (TB)": 27.2
+    },
+    "ResNet18": {
+      "Mô hình": "ResNet18",
+      "Số seed": 4,
+      "Seeds": "42,100,101,102",
+      "Test acc TB": 0.9625,
+      "SD": 0.0066,
+      "CI95 của TB": "[0.9520; 0.9730]",
+      "Min": 0.954,
+      "Max": 0.97,
+      "Macro-F1 TB": 0.9625,
+      "Val acc TB": 0.9675,
+      "Epoch tốt nhất (TB)": 30.0
+    },
+    "ResNet50": {
+      "Mô hình": "ResNet50",
+      "Số seed": 4,
+      "Seeds": "42,100,101,102",
+      "Test acc TB": 0.9805,
+      "SD": 0.0025,
+      "CI95 của TB": "[0.9765; 0.9845]",
+      "Min": 0.978,
+      "Max": 0.984,
+      "Macro-F1 TB": 0.9804,
+      "Val acc TB": 0.9808,
+      "Epoch tốt nhất (TB)": 29.2
+    }
+  },
+  "multi_seed_welch": [
+    {
+      "A": "ResNet50",
+      "B": "MobileNetV2",
+      "chenh_TB": 0.0272,
+      "t": 9.358,
+      "p": 0.0,
+      "p_Holm": 0.0
+    },
+    {
+      "A": "ResNet18",
+      "B": "MobileNetV2",
+      "chenh_TB": 0.0092,
+      "t": 2.175,
+      "p": 0.0696,
+      "p_Holm": 0.0696
+    },
+    {
+      "A": "ResNet50",
+      "B": "ResNet18",
+      "chenh_TB": 0.018,
+      "t": 5.091,
+      "p": 0.0078,
+      "p_Holm": 0.0156
+    },
+    {
+      "A": "ResNet18",
+      "B": "CNN_Scratch",
+      "chenh_TB": 0.1262,
+      "t": 25.562,
+      "p": 0.0,
+      "p_Holm": 0.0
+    }
+  ],
+  "seed42_notebook_vs_worker": [
+    {
+      "Mô hình": "CNN_Scratch",
+      "Notebook seed 42": 0.824,
+      "Worker seed 42": 0.82,
+      "Chênh (ảnh)": 2,
+      "Notebook nằm trong [min, max] các seed": true
+    },
+    {
+      "Mô hình": "MobileNetV2",
+      "Notebook seed 42": 0.966,
+      "Worker seed 42": 0.952,
+      "Chênh (ảnh)": 7,
+      "Notebook nằm trong [min, max] các seed": true
+    },
+    {
+      "Mô hình": "ResNet18",
+      "Notebook seed 42": 0.958,
+      "Worker seed 42": 0.964,
+      "Chênh (ảnh)": -3,
+      "Notebook nằm trong [min, max] các seed": true
+    },
+    {
+      "Mô hình": "ResNet50",
+      "Notebook seed 42": 0.974,
+      "Worker seed 42": 0.98,
+      "Chênh (ảnh)": -3,
+      "Notebook nằm trong [min, max] các seed": false
+    }
+  ],
+  "frozen_long_vs_finetune": [
+    {
+      "Mô hình": "MobileNetV2",
+      "Frozen 10 epoch (notebook)": 0.91,
+      "Frozen 35 epoch đã chạy (worker)": 0.92,
+      "Wilson Frozen dài": "[0.893; 0.941]",
+      "Fine-tune (worker, seed 42)": 0.952,
+      "Fine-tune TB nhiều seed": 0.9533
+    },
+    {
+      "Mô hình": "ResNet18",
+      "Frozen 10 epoch (notebook)": 0.916,
+      "Frozen 35 epoch đã chạy (worker)": 0.922,
+      "Wilson Frozen dài": "[0.895; 0.942]",
+      "Fine-tune (worker, seed 42)": 0.964,
+      "Fine-tune TB nhiều seed": 0.9625
+    },
+    {
+      "Mô hình": "ResNet50",
+      "Frozen 10 epoch (notebook)": 0.96,
+      "Frozen 35 epoch đã chạy (worker)": 0.966,
+      "Wilson Frozen dài": "[0.946; 0.979]",
+      "Fine-tune (worker, seed 42)": 0.98,
+      "Fine-tune TB nhiều seed": 0.9805
+    }
+  ],
+  "cnn_scratch_v2": {
+    "test_acc": 0.846,
+    "val_acc": 0.8667,
+    "epochs": 80
+  },
+  "extended_test_20pct": {
+    "split": "nhom",
+    "n": 1200,
+    "acc": 0.9675,
+    "macro_f1": 0.9675,
+    "wilson_95": [
+      0.9559,
+      0.9761
+    ],
+    "n_train": 4800,
+    "original_test_acc_same_model": 0.944
+  },
+  "anh_ngoai_mcnemar": [
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "ResNet18",
+      "A đúng, B sai": 8,
+      "A sai, B đúng": 1,
+      "p (McNemar)": 0.0391,
+      "p (Holm)": 0.1564
+    },
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "MobileNetV2",
+      "A đúng, B sai": 5,
+      "A sai, B đúng": 1,
+      "p (McNemar)": 0.2188,
+      "p (Holm)": 0.4376
+    },
+    {
+      "Mô hình A": "ResNet50",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 17,
+      "A sai, B đúng": 1,
+      "p (McNemar)": 0.0001,
+      "p (Holm)": 0.0006
+    },
+    {
+      "Mô hình A": "ResNet18",
+      "Mô hình B": "MobileNetV2",
+      "A đúng, B sai": 5,
+      "A sai, B đúng": 8,
+      "p (McNemar)": 0.5811,
+      "p (Holm)": 0.5811
+    },
+    {
+      "Mô hình A": "ResNet18",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 13,
+      "A sai, B đúng": 4,
+      "p (McNemar)": 0.049,
+      "p (Holm)": 0.1564
+    },
+    {
+      "Mô hình A": "MobileNetV2",
+      "Mô hình B": "CNN_Scratch",
+      "A đúng, B sai": 14,
+      "A sai, B đúng": 2,
+      "p (McNemar)": 0.0042,
+      "p (Holm)": 0.021
+    }
+  ],
+  "anh_ngoai": {
+    "MobileNetV2": {
+      "model": "MobileNetV2",
+      "mode": "squash",
+      "antialias": true,
+      "n": 100,
+      "top1": 0.92,
+      "top1_correct": 92,
+      "top1_wilson_95": [
+        0.85,
+        0.9589
+      ],
+      "top5": 0.98,
+      "top5_correct": 98,
+      "per_class": {
+        "american football": "4/5",
+        "archery": "5/5",
+        "baseball": "5/5",
+        "basketball": "5/5",
+        "boxing": "5/5",
+        "canoe slalom": "5/5",
+        "field hockey": "2/5",
+        "figure skating women": "5/5",
+        "formula 1 racing": "5/5",
+        "golf": "5/5",
+        "high jump": "4/5",
+        "hockey": "5/5",
+        "olympic wrestling": "4/5",
+        "polo": "5/5",
+        "roller derby": "5/5",
+        "soccer": "3/5",
+        "swimming": "5/5",
+        "tennis": "5/5",
+        "uneven bars": "5/5",
+        "volleyball": "5/5"
+      },
+      "correct_top1": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "ResNet18": {
+      "model": "ResNet18",
+      "mode": "squash",
+      "antialias": true,
+      "n": 100,
+      "top1": 0.89,
+      "top1_correct": 89,
+      "top1_wilson_95": [
+        0.8137,
+        0.9375
+      ],
+      "top5": 1.0,
+      "top5_correct": 100,
+      "per_class": {
+        "american football": "4/5",
+        "archery": "3/5",
+        "baseball": "5/5",
+        "basketball": "5/5",
+        "boxing": "4/5",
+        "canoe slalom": "5/5",
+        "field hockey": "3/5",
+        "figure skating women": "5/5",
+        "formula 1 racing": "5/5",
+        "golf": "5/5",
+        "high jump": "4/5",
+        "hockey": "5/5",
+        "olympic wrestling": "5/5",
+        "polo": "5/5",
+        "roller derby": "5/5",
+        "soccer": "4/5",
+        "swimming": "5/5",
+        "tennis": "3/5",
+        "uneven bars": "5/5",
+        "volleyball": "4/5"
+      },
+      "correct_top1": [
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "ResNet50": {
+      "model": "ResNet50",
+      "mode": "squash",
+      "antialias": true,
+      "n": 100,
+      "top1": 0.96,
+      "top1_correct": 96,
+      "top1_wilson_95": [
+        0.9016,
+        0.9843
+      ],
+      "top5": 1.0,
+      "top5_correct": 100,
+      "per_class": {
+        "american football": "5/5",
+        "archery": "4/5",
+        "baseball": "5/5",
+        "basketball": "5/5",
+        "boxing": "5/5",
+        "canoe slalom": "5/5",
+        "field hockey": "3/5",
+        "figure skating women": "5/5",
+        "formula 1 racing": "5/5",
+        "golf": "5/5",
+        "high jump": "5/5",
+        "hockey": "5/5",
+        "olympic wrestling": "5/5",
+        "polo": "5/5",
+        "roller derby": "5/5",
+        "soccer": "4/5",
+        "swimming": "5/5",
+        "tennis": "5/5",
+        "uneven bars": "5/5",
+        "volleyball": "5/5"
+      },
+      "correct_top1": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "CNN_Scratch": {
+      "model": "CNN_Scratch",
+      "mode": "squash",
+      "antialias": true,
+      "n": 100,
+      "top1": 0.8,
+      "top1_correct": 80,
+      "top1_wilson_95": [
+        0.7112,
+        0.8666
+      ],
+      "top5": 0.98,
+      "top5_correct": 98,
+      "per_class": {
+        "american football": "3/5",
+        "archery": "4/5",
+        "baseball": "5/5",
+        "basketball": "5/5",
+        "boxing": "4/5",
+        "canoe slalom": "4/5",
+        "field hockey": "3/5",
+        "figure skating women": "5/5",
+        "formula 1 racing": "5/5",
+        "golf": "4/5",
+        "high jump": "2/5",
+        "hockey": "5/5",
+        "olympic wrestling": "4/5",
+        "polo": "3/5",
+        "roller derby": "4/5",
+        "soccer": "1/5",
+        "swimming": "5/5",
+        "tennis": "5/5",
+        "uneven bars": "5/5",
+        "volleyball": "4/5"
+      },
+      "correct_top1": [
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "anh_ngoai_resize_modes": [
+    {
+      "mode": "squash",
+      "antialias": true,
+      "top1": 0.96,
+      "top1_correct": 96,
+      "top5": 1.0
+    },
+    {
+      "mode": "squash",
+      "antialias": false,
+      "top1": 0.96,
+      "top1_correct": 96,
+      "top5": 1.0
+    },
+    {
+      "mode": "center_crop",
+      "antialias": true,
+      "top1": 0.96,
+      "top1_correct": 96,
+      "top5": 1.0
+    }
+  ],
+  "calibration": {
+    "model": "ResNet50",
+    "temperature": 0.44,
+    "threshold": 0.9,
+    "threshold_rule": "ngưỡng lớn nhất vẫn chấp nhận >= 95% ảnh validation (xác suất đã chia nhiệt độ)",
+    "apply": "p = softmax(log(p_model) / temperature); cảnh báo nếu max(p) < threshold",
+    "ece_test_before": 0.1308,
+    "ece_test_after": 0.0126,
+    "test_at_threshold": {
+      "nguong": 0.9,
+      "ty_le_chap_nhan": 0.94,
+      "acc_tren_anh_chap_nhan": 0.9979,
+      "anh_dung_bi_canh_bao": 18.0,
+      "anh_sai_bi_bat": 12.0,
+      "tong_anh_sai": 13.0
+    },
+    "non_sport": null
+  },
+  "model_cost": {
+    "CNN_Scratch": {
+      "params": 646548,
+      "gmacs": 1.662
+    },
+    "MobileNetV2": {
+      "params": 2283604,
+      "gmacs": 0.3
+    },
+    "ResNet18": {
+      "params": 11196372,
+      "gmacs": 1.814
+    },
+    "ResNet50": {
+      "params": 23628692,
+      "gmacs": 3.856
+    }
+  },
+  "file_sizes_mb": {
+    "MobileNetV2_finetune_best.keras": 26.27,
+    "cnn_scratch_best.keras": 7.86,
+    "ResNet50_finetune_best.keras": 233.0,
+    "ResNet18_finetune_best.keras": 129.07,
+    "MobileNetV2_deploy.keras": 9.72,
+    "ResNet18_head_best.keras": 45.17,
+    "ResNet50_head_best.keras": 95.5,
+    "MobileNetV2_head_best.keras": 9.93,
+    "sportsnap_best_model.keras": 95.17
+  },
+  "inference_benchmark": {
+    "cpu_threads": 4,
+    "rows": [
+      {
+        "Mô hình": "MobileNetV2",
+        "Tệp": "MobileNetV2_deploy.keras",
+        "MB": 9.72,
+        "GMACs": 0.3,
+        "CPU ms (trung vị)": 25.82,
+        "CPU ms (p90)": 26.95,
+        "CPU eager ms": 190.57,
+        "GPU ms (trung vị)": 5.41,
+        "GPU ms (p90)": 5.69,
+        "GPU eager ms": 156.39
+      },
+      {
+        "Mô hình": "ResNet18",
+        "Tệp": "ResNet18_finetune_best.keras",
+        "MB": 129.07,
+        "GMACs": 1.814,
+        "CPU ms (trung vị)": 33.74,
+        "CPU ms (p90)": 35.02,
+        "CPU eager ms": 116.51,
+        "GPU ms (trung vị)": 5.74,
+        "GPU ms (p90)": 7.21,
+        "GPU eager ms": 74.26
+      },
+      {
+        "Mô hình": "ResNet50",
+        "Tệp": "ResNet50_finetune_best.keras",
+        "MB": 233.0,
+        "GMACs": 3.856,
+        "CPU ms (trung vị)": 73.75,
+        "CPU ms (p90)": 76.53,
+        "CPU eager ms": 327.93,
+        "GPU ms (trung vị)": 11.47,
+        "GPU ms (p90)": 11.75,
+        "GPU eager ms": 225.44
+      },
+      {
+        "Mô hình": "CNN_Scratch",
+        "Tệp": "cnn_scratch_best.keras",
+        "MB": 7.86,
+        "GMACs": 1.662,
+        "CPU ms (trung vị)": 26.65,
+        "CPU ms (p90)": 28.05,
+        "CPU eager ms": 59.98,
+        "GPU ms (trung vị)": 2.96,
+        "GPU ms (p90)": 4.34,
+        "GPU eager ms": 24.48
+      }
+    ],
+    "method": "tf.function, batch 1, 10 lần khởi động, trung vị 100 lần"
+  },
   "ablation_deeplabv3": {
-    "model": "MobileNetV2",
+    "model": "ResNet50",
     "n": 800,
-    "acc_orig": 0.9712,
-    "acc_bg_only": 0.575,
-    "acc_person_only": 0.59,
-    "gradcam_in_person_mean": 0.3919
-  }
+    "fill_value": 127,
+    "foreground_voc_classes": [
+      "person",
+      "bicycle",
+      "boat",
+      "bus",
+      "car",
+      "horse",
+      "motorbike"
+    ],
+    "acc": {
+      "orig": 0.975,
+      "mask_person": 0.6613,
+      "only_person": 0.6075,
+      "mask_fg": 0.62,
+      "only_fg": 0.685
+    },
+    "gradcam": {
+      "person": {
+        "n_images": 763,
+        "mean_area": 0.3116,
+        "mean_cam_energy": 0.3894,
+        "ratio_of_means": 1.25,
+        "median_ratio": 1.275
+      },
+      "foreground": {
+        "n_images": 783,
+        "mean_area": 0.3197,
+        "mean_cam_energy": 0.4188,
+        "ratio_of_means": 1.31,
+        "median_ratio": 1.32
+      }
+    },
+    "classes_lowest_when_fg_masked": {
+      "olympic wrestling": 0.0,
+      "american football": 0.075,
+      "soccer": 0.15,
+      "polo": 0.225,
+      "boxing": 0.25
+    },
+    "classes_highest_when_fg_masked": {
+      "golf": 0.925,
+      "figure skating women": 0.975,
+      "canoe slalom": 1.0,
+      "formula 1 racing": 1.0,
+      "swimming": 1.0
+    }
+  },
+  "color_ablation": [
+    {
+      "Mô hình": "CNN_Scratch",
+      "Điều kiện": "RGB gốc",
+      "Accuracy": 0.824,
+      "Đúng": 412,
+      "Wilson 95%": "[0.788; 0.855]",
+      "Macro-F1": 0.8258
+    },
+    {
+      "Mô hình": "CNN_Scratch",
+      "Điều kiện": "Ảnh xám",
+      "Accuracy": 0.282,
+      "Đúng": 141,
+      "Wilson 95%": "[0.244; 0.323]",
+      "Macro-F1": 0.1935
+    },
+    {
+      "Mô hình": "CNN_Scratch",
+      "Điều kiện": "Hoán đổi R<->B",
+      "Accuracy": 0.378,
+      "Đúng": 189,
+      "Wilson 95%": "[0.337; 0.421]",
+      "Macro-F1": 0.3722
+    },
+    {
+      "Mô hình": "MobileNetV2",
+      "Điều kiện": "RGB gốc",
+      "Accuracy": 0.966,
+      "Đúng": 483,
+      "Wilson 95%": "[0.946; 0.979]",
+      "Macro-F1": 0.9661
+    },
+    {
+      "Mô hình": "MobileNetV2",
+      "Điều kiện": "Ảnh xám",
+      "Accuracy": 0.854,
+      "Đúng": 427,
+      "Wilson 95%": "[0.820; 0.882]",
+      "Macro-F1": 0.8491
+    },
+    {
+      "Mô hình": "MobileNetV2",
+      "Điều kiện": "Hoán đổi R<->B",
+      "Accuracy": 0.83,
+      "Đúng": 415,
+      "Wilson 95%": "[0.795; 0.860]",
+      "Macro-F1": 0.8272
+    },
+    {
+      "Mô hình": "ResNet18",
+      "Điều kiện": "RGB gốc",
+      "Accuracy": 0.958,
+      "Đúng": 479,
+      "Wilson 95%": "[0.937; 0.972]",
+      "Macro-F1": 0.9583
+    },
+    {
+      "Mô hình": "ResNet18",
+      "Điều kiện": "Ảnh xám",
+      "Accuracy": 0.726,
+      "Đúng": 363,
+      "Wilson 95%": "[0.685; 0.763]",
+      "Macro-F1": 0.7011
+    },
+    {
+      "Mô hình": "ResNet18",
+      "Điều kiện": "Hoán đổi R<->B",
+      "Accuracy": 0.818,
+      "Đúng": 409,
+      "Wilson 95%": "[0.782; 0.849]",
+      "Macro-F1": 0.8148
+    },
+    {
+      "Mô hình": "ResNet50",
+      "Điều kiện": "RGB gốc",
+      "Accuracy": 0.974,
+      "Đúng": 487,
+      "Wilson 95%": "[0.956; 0.985]",
+      "Macro-F1": 0.9737
+    },
+    {
+      "Mô hình": "ResNet50",
+      "Điều kiện": "Ảnh xám",
+      "Accuracy": 0.888,
+      "Đúng": 444,
+      "Wilson 95%": "[0.857; 0.913]",
+      "Macro-F1": 0.8795
+    },
+    {
+      "Mô hình": "ResNet50",
+      "Điều kiện": "Hoán đổi R<->B",
+      "Accuracy": 0.876,
+      "Đúng": 438,
+      "Wilson 95%": "[0.844; 0.902]",
+      "Macro-F1": 0.8713
+    }
+  ]
 }

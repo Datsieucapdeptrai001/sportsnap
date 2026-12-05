@@ -50,6 +50,12 @@ def arguments() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=BACKEND / "debug_frames/model_compare")
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--eval-test", action="store_true",
+                        help="Evaluate MobileNetV2, ResNet50, ResNet18, and CNN_Scratch on the local test split and emit JSON")
+    parser.add_argument("--cnn-model", type=Path, default=BACKEND.parent / "models/cnn_scratch_best.keras")
+    parser.add_argument("--eval-resnet-model", type=Path, default=BACKEND.parent / "models/ResNet50_finetune_best.keras")
+    parser.add_argument("--eval-resnet18-model", type=Path, default=BACKEND.parent / "models/ResNet18_finetune_best.keras")
+    parser.add_argument("--eval-output", type=Path, default=BACKEND / "data/model_test_metrics.json")
     args = parser.parse_args()
     if args.batch_size < 1 or args.threads < 1:
         parser.error("--batch-size and --threads must be positive")
@@ -247,11 +253,136 @@ def report_predictions(name: str, labels: list[str], records: list[dict[str, str
     return rows, accuracy
 
 
+def compute_split_metrics(
+    y_true: Sequence[int], y_pred: Sequence[int], labels: list[str], split: str = "test",
+) -> dict[str, Any]:
+    matrix = [[0 for _ in labels] for _ in labels]
+    for true_idx, pred_idx in zip(y_true, y_pred, strict=True):
+        matrix[true_idx][pred_idx] += 1
+    correct = sum(matrix[i][i] for i in range(len(labels)))
+    f1: list[float] = []
+    for i in range(len(labels)):
+        denominator = sum(matrix[i]) + sum(row[i] for row in matrix)
+        f1.append(2 * matrix[i][i] / denominator if denominator else 0.0)
+    confusions = [
+        {"true": labels[i], "pred": labels[j], "count": matrix[i][j]}
+        for i in range(len(labels)) for j in range(len(labels)) if i != j and matrix[i][j]
+    ]
+    confusions.sort(key=lambda pair: (-int(pair["count"]), str(pair["true"]), str(pair["pred"])))
+    total = len(y_true)
+    return {
+        "split": split,
+        "count": total,
+        "accuracy": correct / total,
+        "macro_f1": sum(f1) / len(labels),
+        "labels": labels,
+        "confusion_matrix": matrix,
+        "top_confusions": confusions[:10],
+    }
+
+
+def run_eval_test(args: argparse.Namespace) -> int:
+    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+    import tensorflow as tf
+
+    tf.config.threading.set_intra_op_parallelism_threads(args.threads)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
+
+    labels = read_labels(args.backend_labels)
+    test_dir = (args.test_dir if args.test_dir is not None else BACKEND.parent / "datasets/sports-classification/test").resolve()
+    test_files = image_paths(test_dir)
+    if not test_files:
+        raise ValueError(f"No test images found under {test_dir}")
+    unknown = sorted({
+        p.relative_to(test_dir).parts[0]
+        for p in test_files
+        if len(p.relative_to(test_dir).parts) < 2 or p.relative_to(test_dir).parts[0] not in labels
+    })
+    if unknown:
+        raise ValueError(f"Test folders must match model labels exactly; unknown entries: {unknown}")
+
+    label_to_idx = {label: idx for idx, label in enumerate(labels)}
+    counts = dict.fromkeys(labels, 0)
+    raw_items: list[tuple[bytes, int]] = []
+    for path in test_files:
+        label = path.relative_to(test_dir).parts[0]
+        counts[label] += 1
+        raw_items.append((path.read_bytes(), label_to_idx[label]))
+    if any(count == 0 for count in counts.values()):
+        raise ValueError("Test set is missing one or more model classes; provide the complete test directory")
+
+    y_true = [item[1] for item in raw_items]
+    specs = [
+        ("MobileNetV2", args.backend_model.resolve(), "mobilenet_v2"),
+        ("ResNet50", args.eval_resnet_model.resolve(), "resnet50"),
+        ("ResNet18", args.eval_resnet18_model.resolve(), "resnet18"),
+        ("CNN_Scratch", args.cnn_model.resolve(), "none"),
+    ]
+    models_out: dict[str, Any] = {}
+    for name, ckpt_path, mode in specs:
+        if not ckpt_path.is_file():
+            raise ValueError(f"Checkpoint not found for {name}: {ckpt_path}")
+        tf.keras.backend.clear_session()
+        model = tf.keras.models.load_model(ckpt_path, compile=False)
+        try:
+            if tuple(model.input_shape[1:]) != (224, 224, 3):
+                raise ValueError(f"{name} input_shape mismatch: {model.input_shape}")
+            if int(model.output_shape[-1]) != len(labels):
+                raise ValueError(f"{name} output classes mismatch: {model.output_shape[-1]} vs {len(labels)}")
+            batch = np.concatenate(
+                [preprocess_image(raw, preprocess=mode) for raw, _ in raw_items],
+                axis=0,
+            ).astype(np.float32, copy=False)
+            probs = np.asarray(model.predict(batch, batch_size=args.batch_size, verbose=0), dtype=np.float32)
+            if probs.shape != (len(raw_items), len(labels)) or not np.isfinite(probs).all():
+                raise ValueError(f"{name} returned invalid probability matrix: {probs.shape}")
+            y_pred = [int(idx) for idx in np.argmax(probs, axis=1)]
+            metrics = compute_split_metrics(y_true, y_pred, labels, split="test")
+            params_m = round(int(model.count_params()) / 1_000_000, 2)
+            size_mb = round(ckpt_path.stat().st_size / 1_000_000, 2)
+            models_out[name] = {
+                "checkpoint": ckpt_path.name,
+                "preprocess": mode,
+                "params_m": params_m,
+                "size_mb": size_mb,
+                **metrics,
+            }
+            print(
+                f"{name}: acc={metrics['accuracy']:.4f}, macro_f1={metrics['macro_f1']:.4f}, "
+                f"params_m={params_m}, size_mb={size_mb}",
+                flush=True,
+            )
+        finally:
+            del model
+
+    try:
+        rel_test_dir = test_dir.relative_to(BACKEND.parent).as_posix()
+    except ValueError:
+        rel_test_dir = str(test_dir)
+    payload = {
+        "split": "test",
+        "count": len(raw_items),
+        "test_dir": rel_test_dir,
+        "labels": labels,
+        "models": models_out,
+    }
+    args.eval_output.parent.mkdir(parents=True, exist_ok=True)
+    args.eval_output.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    print(f"Wrote {args.eval_output}", flush=True)
+    return 0
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     args = arguments()
+    if args.eval_test:
+        return run_eval_test(args)
     output = args.output_dir.resolve() / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     output.mkdir(parents=True, exist_ok=False)
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")

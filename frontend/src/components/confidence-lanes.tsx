@@ -16,19 +16,17 @@ export function ConfidenceLanes({ predictions, uncertain, label = 'Ba dự đoá
     <ol aria-label={label} className="overflow-hidden rounded-xl border border-border bg-lane">
       {predictions.map((prediction, index) => {
         const displayName = sportNameVi(prediction.label)
-        const showRaw = displayName !== prediction.label
         const leader = index === 0
         return (
-          <li key={prediction.label} className={cn('relative grid min-h-15 grid-cols-[auto_1fr_auto] items-center gap-3 py-2.5 pr-5 pl-3', index > 0 && 'border-t-2 border-lane-line')}>
-            <span aria-hidden="true" className={cn('flex size-7 items-center justify-center rounded-md border text-xs font-semibold tabular-nums',
+          <li key={prediction.label} className={cn('relative grid min-h-14 grid-cols-[auto_1fr_auto] items-center gap-3 py-2.5 pr-5 pl-3', index > 0 && 'border-t-2 border-lane-line')}>
+            <span aria-hidden="true" className={cn('flex size-8 items-center justify-center rounded-md border text-sm font-bold tabular-nums',
               leader ? (uncertain ? 'border-warning-line bg-warning-surface text-warning' : 'border-primary bg-primary text-primary-foreground') : 'border-border bg-card text-muted-foreground')}>
               {index + 1}
             </span>
             <span className="min-w-0">
-              <span className={cn('block text-sm leading-snug break-words', leader ? 'font-semibold' : 'font-medium')}>{displayName}</span>
-              {showRaw && <span className="block text-[11px] text-muted-foreground capitalize">{prediction.label}</span>}
+              <span className={cn('block text-base leading-snug break-words sm:text-lg', leader ? 'font-bold text-foreground' : 'font-medium text-foreground')}>{displayName}</span>
             </span>
-            <span className={cn('text-sm tabular-nums', leader ? 'font-semibold' : 'text-muted-foreground')}>{percentage.format(prediction.confidence)}</span>
+            <span className={cn('text-base tabular-nums sm:text-lg', leader ? 'font-bold text-foreground' : 'font-semibold text-muted-foreground')}>{percentage.format(prediction.confidence)}</span>
             <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1.5">
               <span className={cn('lane-trail block h-full rounded-r-full', leader ? (uncertain ? 'bg-warning-bar' : 'bg-primary') : 'bg-rank')}
                 style={{ width: `${Math.max(0, Math.min(1, prediction.confidence)) * 100}%`, animationDelay: `${index * 90}ms` }} />
@@ -45,8 +43,8 @@ export function EmptyLanes({ pulse = false }: { pulse?: boolean }) {
   return (
     <div aria-hidden="true" className={cn('overflow-hidden rounded-xl border border-border bg-lane', pulse && 'motion-safe:animate-pulse')}>
       {[1, 2, 3].map((lane) => (
-        <div key={lane} className={cn('relative flex min-h-15 items-center gap-3 px-3', lane > 1 && 'border-t-2 border-lane-line')}>
-          <span className="flex size-7 items-center justify-center rounded-md border border-border bg-card text-xs font-semibold text-muted-foreground">{lane}</span>
+        <div key={lane} className={cn('relative flex min-h-14 items-center gap-3 px-3', lane > 1 && 'border-t-2 border-lane-line')}>
+          <span className="flex size-8 items-center justify-center rounded-md border border-border bg-card text-sm font-semibold text-muted-foreground">{lane}</span>
           {pulse && <span className="h-3 w-2/5 rounded bg-muted" />}
           <span className="lane-finish absolute inset-y-0 right-0 w-1" />
         </div>

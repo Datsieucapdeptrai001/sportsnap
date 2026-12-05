@@ -21,6 +21,9 @@ declare module 'react' {
         scale?: string
         'camera-orbit'?: string
         'camera-target'?: string
+        'field-of-view'?: string
+        'min-field-of-view'?: string
+        'max-field-of-view'?: string
         'interaction-prompt'?: 'auto' | 'none'
         loading?: 'lazy' | 'eager'
       }

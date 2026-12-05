@@ -2,12 +2,12 @@
 
 Ứng dụng nhận diện **20 môn thể thao** qua hình ảnh (FastAPI backend + React/TypeScript frontend), thực hiện cho học phần **Thị giác máy tính & Ứng dụng (Đề tài số 16 · Nhóm 08 · DHKHMT19ATT · IUH)**.
 
-Tính năng chính của bản hoàn thiện:
-- **Nhận diện ảnh đơn, chụp camera đa khung hình & phân loại hàng loạt (Bulk ZIP/CSV)** trên mô hình MobileNetV2 Kaggle v3 (`9,27 MB`, 20 lớp sạch gồm `american football` và `soccer`).
-- **Giải thích trực quan Grad-CAM theo yêu cầu** (`/api/explain`) kèm Top-3 xác suất và ngưỡng cảnh báo không chắc chắn (`0,60`).
-- **Xem 3D tương tác (26 mô hình GLB tự dựng bằng Blender 5.2), Live Camera AR** (tỷ lệ `0.7×/1.0×/1.4×`, chụp ảnh AR PNG) và **20 Mini-Game AR** (gồm game 3D Three.js *Bóng rổ* & *Sút phạt đền Bóng đá* và 18 game Canvas có đường ngắm + thủ môn).
-- **Trang Phân tích mở rộng (`/api/insights` & `/api/insights/extended`)**: so sánh 3 kiến trúc, 5-Fold CV, Multi-seed, `anh-ngoai`, DeepLabV3 Background Ablation, **Color Ablation (ảnh màu vs ảnh xám vs hoán đổi kênh R↔B)** và đối chiếu Grad-CAM 3 mô hình.
-- **Giao diện Sáng / Tối / Theo hệ thống**, lịch sử phiên quét cục bộ (trong RAM), Docker Compose và CI tự động (`184` backend pytest + `226` frontend unit tests).
+Tính năng chính của bản hoàn thiện (Kaggle v4 · `run_id 14e750492fc9`):
+- **Nhận diện ảnh đơn, chụp camera đa khung hình (mặc định Toàn khung, tùy chọn Cắt vuông) & phân loại hàng loạt (Bulk ZIP/CSV)** trên mô hình mặc định MobileNetV2 Kaggle v4 (`9,72 MB`, Test `96,60%`, 20 lớp sạch gồm `american football` và `soccer`).
+- **So sánh trực tiếp 4 mô hình trên cùng một ảnh (`MobileNetV2`, `ResNet50`, `ResNet18`, `CNN_Scratch`)** và **giải thích trực quan Grad-CAM theo yêu cầu** (`/api/explain`, hỗ trợ tải ảnh PNG) kèm Top-3 xác suất và ngưỡng cảnh báo không chắc chắn (`0,60`).
+- **Xem 3D tương tác (26 mô hình GLB tự dựng bằng Blender 5.2), Live Camera AR** (tỷ lệ `0.7×/1.0×/1.4×`, chụp ảnh AR PNG) và **20 Mini-Game AR** (gồm game 3D Three.js *Bóng rổ* & *Sút phạt đền Bóng đá* tải lười `React.lazy`, cùng 18 game Canvas có đường ngắm + thủ môn).
+- **Trang Thống kê thực nghiệm (`/api/insights` & `/api/insights/extended`)**: so sánh 4 kiến trúc (`ResNet50 97,40%`, `MobileNetV2 96,60%`, `ResNet18 95,80%`, `CNN_Scratch 82,40%`), Group 5-Fold CV (`ResNet18`), Multi-seed 4 mô hình, `anh-ngoai`, DeepLabV3 Background Ablation, **Color Ablation (ảnh màu vs ảnh xám vs hoán đổi kênh R↔B)** và đối chiếu Grad-CAM 4 mô hình.
+- **Giao diện Sáng / Tối gọn gàng (4 tab chính)**, lịch sử phiên quét cục bộ (trong RAM), Docker Compose và CI tự động (`233` backend pytest + `247` frontend unit tests).
 
 ## Run it
 
@@ -98,8 +98,9 @@ Mở [SportSnap](http://localhost:5173). Vite chuyển tiếp `/api` tới
 `http://localhost:8000`. Trang Quét mở camera sau khi được cấp quyền, ưu tiên camera
 sau với độ phân giải ưu tiên 1280×720, không thu âm. Bấm **Quét đa khung hình**
 để đợi video có dữ liệu và warmup khoảng 500 ms, rồi chụp 4 khung hình cách nhau
-khoảng 300 ms và gửi tới `/api/scan`. Mỗi frame được cắt vuông ở giữa theo kích
-thước video gốc, scale một lần thành 448×448 và nén JPEG chất lượng 0.95.
+khoảng 300 ms và gửi tới `/api/scan`. Mặc định mỗi frame giữ **Toàn khung** (scale cạnh dài
+về tối đa 448 px, khớp phân phối resize toàn ảnh lúc huấn luyện) và có nút chuyển sang
+**Cắt vuông** (448×448) nếu cần phóng vào trung tâm, nén JPEG chất lượng 0.95.
 Để giữ toàn bộ payload dưới 1,5 MB (có chừa dung lượng cho multipart), ứng dụng lần
 lượt giảm chất lượng xuống 0.90, 0.85, rồi giảm còn 3 hoặc tối thiểu 2 khung hình;
 luôn giữ 448×448, nếu vẫn quá lớn sẽ báo lỗi trước khi gửi.

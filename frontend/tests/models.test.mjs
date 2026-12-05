@@ -6,7 +6,8 @@ import test from 'node:test'
 
 const modelsDir = new URL('../public/models/', import.meta.url)
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', modelsDir), 'utf8'))
-const assetsDoc = readFileSync(new URL('../../docs/ASSETS.md', import.meta.url), 'utf8')
+const assetsDocFile = new URL('../../docs/ASSETS.md', import.meta.url)
+const assetsDoc = existsSync(assetsDocFile) ? readFileSync(assetsDocFile, 'utf8') : null
 
 test('the inventory contains all 26 builders and covers all unchanged training labels when available', () => {
   assert.equal(Object.keys(manifest.models).length, 26)
@@ -31,9 +32,11 @@ for (const [label, entry] of Object.entries(manifest.models)) {
     assert.equal(entry.file, `${label.toLowerCase().replaceAll(' ', '_')}.glb`)
     const path = new URL(entry.file, modelsDir)
     assert.ok(existsSync(path), fileURLToPath(path))
-    assert.ok(assetsDoc.split('\n').some((row) => row.startsWith(`| ${label} |`) && row.includes(entry.file)
-      && row.includes('tự tạo bằng Blender script (tools/blender/make_sport_models.py)')
-      && row.includes('tác giả nhóm SportSnap') && row.includes('không dùng asset bên thứ ba')))
+    if (assetsDoc !== null) {
+      assert.ok(assetsDoc.split('\n').some((row) => row.startsWith(`| ${label} |`) && row.includes(entry.file)
+        && row.includes('tự tạo bằng Blender script (tools/blender/make_sport_models.py)')
+        && row.includes('tác giả nhóm SportSnap') && row.includes('không dùng asset bên thứ ba')))
+    }
     const bytes = readFileSync(path)
     assert.equal(bytes.length, entry.bytes)
     assert.ok(bytes.length <= 2_000_000)

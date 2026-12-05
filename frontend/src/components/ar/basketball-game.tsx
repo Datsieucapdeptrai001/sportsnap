@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Camera, RotateCcw, Volume2, VolumeX, Sparkles, Trophy, X } from 'lucide-react'
+import { Camera, RotateCcw, SwitchCamera, Volume2, VolumeX, Sparkles, Trophy, X } from 'lucide-react'
 import {
   BASKETBALL_GRAVITY,
   BASKETBALL_RIM,
@@ -83,6 +83,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     ballState: 'idle' | 'flying' | 'scored' | 'missed'
     ballVelocity: THREE.Vector3
     ballSpin: THREE.Vector3
+    resetRequested: boolean
     confetti: Array<{ mesh: THREE.Mesh; vel: THREE.Vector3; rot: THREE.Vector3 }>
   }>({
     score: 0,
@@ -94,6 +95,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     ballState: 'idle',
     ballVelocity: new THREE.Vector3(),
     ballSpin: new THREE.Vector3(),
+    resetRequested: false,
     confetti: [],
   })
 
@@ -105,11 +107,11 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     stateRef.current.soundEnabled = soundEnabled
   }, [score, streak, highScore, soundEnabled])
 
-  // Update floor opacity smoothly without rebuilding the scene
+    // Update floor opacity smoothly without rebuilding the scene
   useEffect(() => {
     cameraActiveRef.current = camera.active
     if (floorMatRef.current) {
-      floorMatRef.current.opacity = camera.active ? 0.25 : 0.85
+      floorMatRef.current.opacity = camera.active ? 0.3 : 0.96
       floorMatRef.current.needsUpdate = true
     }
   }, [camera.active])
@@ -156,8 +158,8 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     // Scene, Camera, Renderer
     const scene = new THREE.Scene()
     const threeCamera = new THREE.PerspectiveCamera(50, initialWidth / initialHeight, 0.1, 100)
-    threeCamera.position.set(0, 1.45, 3.4)
-    threeCamera.lookAt(0, 1.7, -2.4)
+    threeCamera.position.set(0, 1.45, 3.6)
+    threeCamera.lookAt(0, 1.52, -2.4)
 
     let renderer: THREE.WebGLRenderer
     try {
@@ -211,14 +213,14 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     rimLight.position.set(0, 2.3, -2.2)
     scene.add(rimLight)
 
-    // Court Floor (Semi-transparent grid when camera is on, nice court color otherwise)
+    // Court Floor (Soft slate court, translucent only when camera AR is active)
     const floorGeo = new THREE.PlaneGeometry(12, 16)
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x18202c,
-      roughness: 0.6,
-      metalness: 0.1,
+      color: 0x2b3e4e,
+      roughness: 0.7,
+      metalness: 0.08,
       transparent: true,
-      opacity: cameraActiveRef.current ? 0.25 : 0.85,
+      opacity: cameraActiveRef.current ? 0.3 : 0.96,
     })
     floorMatRef.current = floorMat
     const floor = new THREE.Mesh(floorGeo, floorMat)
@@ -253,11 +255,17 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
     backboard.receiveShadow = true
     hoopGroup.add(backboard)
 
-    // Backboard inner target square
-    const innerBoxGeo = new THREE.BoxGeometry(0.56, 0.42, 0.042)
-    const innerBoxMat = new THREE.MeshBasicMaterial({ color: 0xd9381e, wireframe: true })
-    const innerBox = new THREE.Mesh(innerBoxGeo, innerBoxMat)
-    innerBox.position.set(0, 2.36, -2.6)
+    // Backboard inner target square (clean 4-edge outline without wireframe diagonals)
+    const innerRectPts = [
+      new THREE.Vector3(-0.28, -0.21, 0), new THREE.Vector3(0.28, -0.21, 0),
+      new THREE.Vector3(0.28, -0.21, 0), new THREE.Vector3(0.28, 0.21, 0),
+      new THREE.Vector3(0.28, 0.21, 0), new THREE.Vector3(-0.28, 0.21, 0),
+      new THREE.Vector3(-0.28, 0.21, 0), new THREE.Vector3(-0.28, -0.21, 0),
+    ]
+    const innerBoxGeo = new THREE.BufferGeometry().setFromPoints(innerRectPts)
+    const innerBoxMat = new THREE.LineBasicMaterial({ color: 0xd9381e })
+    const innerBox = new THREE.LineSegments(innerBoxGeo, innerBoxMat)
+    innerBox.position.set(0, 2.36, -2.578)
     hoopGroup.add(innerBox)
 
     // 2. Rim
@@ -453,6 +461,24 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
         syncSize()
       }
 
+      if (stateRef.current.resetRequested) {
+        stateRef.current.resetRequested = false
+        if (resetTimer) {
+          window.clearTimeout(resetTimer)
+          resetTimer = null
+        }
+        ball.position.copy(idleBallPos)
+        stateRef.current.ballVelocity.set(0, 0, 0)
+        stateRef.current.ballSpin.set(0, 0, 0)
+        stateRef.current.ballState = 'idle'
+        stateRef.current.isAiming = false
+        for (const p of stateRef.current.confetti) {
+          scene.remove(p.mesh)
+          disposeMesh(p.mesh)
+        }
+        stateRef.current.confetti = []
+      }
+
       // Idle ball floating animation
       if (stateRef.current.ballState === 'idle') {
         ball.position.y = idleBallPos.y + Math.sin(now * 0.004) * 0.03
@@ -531,15 +557,19 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
             break
           } else if (
             distToRimCenter > rimRadius * 0.82 &&
-            Math.abs(distToRimCenter - rimRadius) < 0.06 &&
-            Math.abs(verticalDist) < 0.06
+            Math.abs(distToRimCenter - rimRadius) < ballRadius + 0.016 &&
+            Math.abs(verticalDist) < ballRadius + 0.016
           ) {
-            // Rim edge collision
-            vel.y = Math.abs(vel.y) * 0.55
+            // Rim edge collision: reflect outward and separate ball from torus so it never multi-triggers
             const normalX = (ball.position.x - rimPos.x) / (distToRimCenter || 1)
             const normalZ = (ball.position.z - rimPos.z) / (distToRimCenter || 1)
-            vel.x += normalX * 1.5
-            vel.z += normalZ * 1.5
+            const outwardSign = distToRimCenter >= rimRadius ? 1 : -1
+            const pushDist = rimRadius + outwardSign * (ballRadius + 0.025)
+            ball.position.x = rimPos.x + normalX * pushDist
+            ball.position.z = rimPos.z + normalZ * pushDist
+            vel.y = Math.max(0.9, Math.abs(vel.y) * 0.55)
+            vel.x = vel.x * 0.4 + normalX * outwardSign * 1.4
+            vel.z = vel.z * 0.4 + normalZ * outwardSign * 1.4
             if (stateRef.current.soundEnabled) soundEngine.playRimHit()
             soundEngine.triggerHaptic('light')
           }
@@ -656,25 +686,29 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
   }, [renderAttempt])
 
   function resetGame() {
+    stateRef.current.resetRequested = true
     setScore(0)
     setStreak(0)
     setFeedback('Đã đặt lại điểm số! Vuốt để ném.')
   }
 
   return (
-    <div className="relative flex h-[min(72svh,36rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-xl border border-border bg-slate-950 text-white select-none">
+    <div
+      data-game-stage="true"
+      className="relative flex h-[min(68svh,34rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-[#e4f2ec] via-[#eef3f6] to-[#d5e8df] text-slate-900 select-none dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/70 dark:text-white"
+    >
       {/* Background Live Camera Video */}
       <video
         ref={videoRef}
         playsInline
         muted
         autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${camera.active ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+        className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'opacity-0 pointer-events-none'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`}
       />
 
       {/* Camera Live Indicator */}
       {camera.active && (
-        <div className="pointer-events-none absolute top-14 left-3 z-10 flex items-center gap-1.5 rounded-full bg-emerald-500/90 backdrop-blur-sm px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-lg animate-in fade-in">
+        <div className="pointer-events-none absolute top-20 left-3 z-10 flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
           <span className="size-2 rounded-full bg-white animate-pulse" />
           <span>Camera AR Phòng Thật</span>
         </div>
@@ -685,7 +719,7 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
 
       {/* WebGL Recovery Overlay */}
       {webglError && (
-        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center">
+        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center text-white">
           <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
           <Button
             variant="outline"
@@ -700,61 +734,73 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
         </div>
       )}
 
-      {/* Top HUD: Score & Controls */}
-      <div className="relative z-10 flex items-center justify-between p-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-3 py-1 font-bold text-emerald-400">
+      {/* Top HUD: Score & Labeled Controls */}
+      <div className="relative z-10 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-900/75 via-slate-900/35 to-transparent p-3 text-white">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
             <Trophy size={16} />
             <span className="text-sm">Điểm:</span>
             <span className="text-lg tabular-nums">{score}</span>
           </div>
 
           {streak > 1 && (
-            <div className="flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-500/40 px-2.5 py-1 text-xs font-semibold text-amber-300 motion-safe:animate-pulse">
+            <div className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-amber-300 shadow-sm backdrop-blur-sm">
               <Sparkles size={14} />
               <span>Chuỗi: {streak}🔥</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {/* Sound Toggle */}
+        <div data-game-hud="true" className="flex items-start gap-2">
           <Button
             variant="ghost"
-            className="size-8 p-0 rounded-full bg-white/10 hover:bg-white/20 text-white min-h-0"
+            data-hud-round="true"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
             onClick={() => setSoundEnabled(!soundEnabled)}
             aria-label={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
           >
-            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span className="text-[10px] leading-none font-medium">Âm thanh</span>
           </Button>
 
-          {/* Camera AR Toggle */}
           <Button
             variant="ghost"
-            className={`size-8 p-0 rounded-full min-h-0 transition-colors ${camera.active ? 'bg-primary text-primary-foreground' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+            data-hud-round="true"
+            className={`h-auto min-h-11 flex-col gap-0.5 rounded-full border px-2.5 py-1.5 shadow-sm backdrop-blur-sm transition-colors ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}
             onClick={camera.toggle}
             aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-            title="Bật/Tắt Camera AR thực tế"
           >
-            <Camera size={16} />
+            <Camera size={15} />
+            <span className="text-[10px] leading-none font-medium">Camera</span>
           </Button>
 
-          {/* Reset Score */}
           <Button
             variant="ghost"
-            className="size-8 p-0 rounded-full bg-white/10 hover:bg-white/20 text-white min-h-0"
-            onClick={resetGame}
-            aria-label="Chơi lại"
-            title="Đặt lại điểm số"
+            data-hud-round="true"
+            disabled={!camera.active}
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50"
+            onClick={camera.flip}
+            aria-label="Đổi camera trước/sau"
           >
-            <RotateCcw size={16} />
+            <SwitchCamera size={15} />
+            <span className="text-[10px] leading-none font-medium">Đổi cam</span>
           </Button>
 
-          {/* Optional close button */}
+          <Button
+            variant="ghost"
+            data-hud-round="true"
+            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
+            onClick={resetGame}
+            aria-label="Chơi lại"
+          >
+            <RotateCcw size={15} />
+            <span className="text-[10px] leading-none font-medium">Chơi lại</span>
+          </Button>
+
           {onClose && (
             <Button
               variant="ghost"
-              className="size-8 p-0 rounded-full bg-white/10 hover:bg-white/20 text-white min-h-0"
+              className="size-11 min-h-11 rounded-full border border-white/20 bg-slate-950/75 p-0 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
               onClick={onClose}
               aria-label="Đóng"
               title="Đóng trò chơi"
@@ -765,23 +811,23 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
         </div>
       </div>
 
-      {/* Center Feedback Banner */}
+      {/* Feedback Banner placed at TOP so it never overlaps the basketball */}
       {feedback && (
-        <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4 ${camera.active ? 'top-22' : 'top-14'}`}>
-          <div className="rounded-full bg-black/75 backdrop-blur-md border border-white/20 px-4 py-1.5 text-xs font-medium text-amber-300 shadow-lg text-center animate-in fade-in slide-in-from-top-2">
+        <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex justify-center px-4">
+          <div role="status" className="rounded-full border border-white/25 bg-slate-950/85 px-4 py-1.5 text-center text-xs font-semibold text-amber-300 shadow-lg backdrop-blur-md">
             {feedback}
           </div>
         </div>
       )}
 
       {/* Bottom Hint */}
-      <div className="pointer-events-none absolute bottom-3 inset-x-0 z-10 flex flex-col items-center justify-center text-center">
-        <div className="flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/80 backdrop-blur-sm">
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mt-auto flex flex-col items-center justify-center text-center">
+        <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1 text-[11px] text-white/95 backdrop-blur-sm">
           <span>👆 Vuốt từ quả bóng thẳng lên rổ để ném</span>
-          {highScore > 0 && <span className="text-amber-300">· Kỷ lục: {highScore}</span>}
+          {highScore > 0 && <span className="text-amber-300">· Kỷ lục máy này: {highScore}</span>}
         </div>
         {camera.error && (
-          <p className="mt-1 text-[10px] text-rose-300">{camera.error}</p>
+          <p className="mt-1 text-[10px] text-rose-700 dark:text-rose-300">{camera.error}</p>
         )}
       </div>
     </div>

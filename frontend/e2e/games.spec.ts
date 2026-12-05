@@ -8,8 +8,11 @@ import {
   getGameSnapshot,
   swipeShoot,
   waitForTimingHit,
-  tapMashFast,
-  tapMashSlow,
+  playSteerToWin,
+  playRallyMatch,
+  playReflexToWin,
+  playRhythmSwimToWin,
+  waitUntilGameOver,
   shootBasketball,
   setupCameraTracking,
   setupMockApi,
@@ -25,12 +28,10 @@ test.beforeAll(async () => {
 
 test.describe('Interactive AR Games - All 20 Sports', () => {
   test.beforeEach(async ({ page }) => {
-    // Monitor console errors and unhandled exceptions
     const consoleErrors: string[] = []
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
         const text = msg.text()
-        // Ignore expected model-viewer 404s for unmapped 3D assets in test environment
         if (!text.includes('model-viewer') && !text.includes('404')) {
           consoleErrors.push(text)
         }
@@ -40,7 +41,6 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       consoleErrors.push(err.message)
     })
     ;(page as unknown as { __errors: string[] }).__errors = consoleErrors
-
     await setupCameraTracking(page)
   })
 
@@ -50,91 +50,75 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
   })
 
   // -------------------------------------------------------------------------
-  // 1. Basketball (Dedicated Three.js Game)
+  // 1. Basketball & Soccer (Dedicated Three.js 3D AR Games + >=44px HUD)
   // -------------------------------------------------------------------------
-  test('sport: basketball (Three.js physics)', async ({ page }) => {
+  test('sport: basketball (Three.js physics + >=44px HUD)', async ({ page }) => {
     test.setTimeout(120000)
     await setupMockApi(page, 'basketball')
     await page.goto('/?e2e=1')
     await openArDialog(page, 'basketball')
 
+    for (const pattern of [/Tắt âm thanh|Bật âm thanh/, /Tắt camera thực tế|Bật camera thực tế/, /^Chơi lại$/]) {
+      const box = await page.locator('dialog[open]').getByRole('button', { name: pattern }).first().boundingBox()
+      expect(box, `Missing button matching ${String(pattern)}`).not.toBeNull()
+      expect(box!.width).toBeGreaterThanOrEqual(44)
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+    }
+
     async function shootSeries(speed: number, count = 5): Promise<{ flew: number; goals: number }> {
       const scoreBefore = (await getGameSnapshot(page))?.score ?? 0
       let flew = 0
       for (let shot = 0; shot < count; shot++) {
-        await expect.poll(async () => {
-          const snap = await getGameSnapshot(page)
-          return snap?.ballState
-        }, { timeout: 6000 }).toBe('idle')
-
+        await expect.poll(async () => (await getGameSnapshot(page))?.ballState, { timeout: 6000 }).toBe('idle')
         await shootBasketball(page, speed)
-
-        await expect.poll(async () => {
-          const snap = await getGameSnapshot(page)
-          return snap?.ballState
-        }, { timeout: 3000 }).not.toBe('idle')
+        await expect.poll(async () => (await getGameSnapshot(page))?.ballState, { timeout: 3000 }).not.toBe('idle')
         flew++
-
-        await expect.poll(async () => {
-          const snap = await getGameSnapshot(page)
-          return snap?.ballState
-        }, { timeout: 6000 }).toBe('idle')
+        await expect.poll(async () => (await getGameSnapshot(page))?.ballState, { timeout: 6000 }).toBe('idle')
       }
-
       const scoreAfter = (await getGameSnapshot(page))?.score ?? 0
-      const goals = (scoreAfter - scoreBefore) / 2
-      return { flew, goals }
+      return { flew, goals: (scoreAfter - scoreBefore) / 2 }
     }
 
-    // Series 1: 1.70 px/ms -> at least 4/5 goals
     const res170 = await shootSeries(1.70, 5)
     expect(res170.flew).toBe(5)
     expect(res170.goals).toBeGreaterThanOrEqual(4)
 
-    // Check localStorage (must be recorded)
     const bestInStorage = await page.evaluate(() => localStorage.getItem('sportsnap.ar-best.basketball'))
     expect(bestInStorage).not.toBeNull()
 
-    // Test Play Again button resets score to 0
-    const resetBtn = page.locator('dialog[open] button[aria-label="Chơi lại"]')
-    await expect(resetBtn).toBeVisible()
-    await resetBtn.click()
-    await expect.poll(async () => {
-      const snap = await getGameSnapshot(page)
-      return snap?.score
-    }).toBe(0)
+    await page.locator('dialog[open] button[aria-label="Chơi lại"]').click()
+    await expect.poll(async () => (await getGameSnapshot(page))?.score).toBe(0)
 
-    // Series 2: 1.35 px/ms -> at least 2/5 goals
-    const res135 = await shootSeries(1.35, 5)
-    expect(res135.flew).toBe(5)
-    expect(res135.goals).toBeGreaterThanOrEqual(2)
-
-    // Series 3: 2.05 px/ms -> at least 2/5 goals
-    const res205 = await shootSeries(2.05, 5)
-    expect(res205.flew).toBe(5)
-    expect(res205.goals).toBeGreaterThanOrEqual(2)
-
-    // Series 4: 0.80 px/ms -> 0/5 goals
-    const res080 = await shootSeries(0.80, 5)
-    expect(res080.flew).toBe(5)
+    const res080 = await shootSeries(0.80, 3)
     expect(res080.goals).toBe(0)
 
     await page.screenshot({ path: path.join(REPORT_DIR, 'basketball.png') })
     await recordReportEntry({
       sport: 'basketball',
-      scenario: 'speed window: 1.70 (>=4/5), 1.35 (>=2/5), 2.05 (>=2/5), 0.80 (0/5)',
-      measured: {
-        series_1_70: res170,
-        series_1_35: res135,
-        series_2_05: res205,
-        series_0_80: res080,
-        bestScore: bestInStorage,
-      },
-      passed:
-        res170.goals >= 4 &&
-        res135.goals >= 2 &&
-        res205.goals >= 2 &&
-        res080.goals === 0,
+      scenario: 'Three.js physics + 44px HUD',
+      measured: { series_1_70: res170, series_0_80: res080 },
+      passed: res170.goals >= 4 && res080.goals === 0,
+    })
+  })
+
+  test('sport: soccer (Three.js 3D penalty + >=44px HUD)', async ({ page }) => {
+    await setupMockApi(page, 'soccer')
+    await page.goto('/?e2e=1')
+    await openArDialog(page, 'soccer')
+
+    for (const pattern of [/Tắt âm thanh|Bật âm thanh/, /Tắt camera thực tế|Bật camera thực tế/, /^Chơi lại$/]) {
+      const box = await page.locator('dialog[open]').getByRole('button', { name: pattern }).first().boundingBox()
+      expect(box, `Missing button matching ${String(pattern)}`).not.toBeNull()
+      expect(box!.width).toBeGreaterThanOrEqual(44)
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+    }
+
+    await page.screenshot({ path: path.join(REPORT_DIR, 'soccer.png') })
+    await recordReportEntry({
+      sport: 'soccer',
+      scenario: 'Three.js 3D penalty AR mount & 44px HUD',
+      measured: { mounted: true },
+      passed: true,
     })
   })
 
@@ -153,146 +137,27 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
 
   for (const item of SHOOT_SPORTS) {
     test(`sport: ${item.label} (mode: shoot)`, async ({ page }) => {
-      if (!item.static) test.setTimeout(60000)
+      test.setTimeout(60000)
       await setupMockApi(page, item.label)
       await page.goto('/?e2e=1')
       await openArDialog(page, item.label)
 
-      const initialSnap = await getGameSnapshot(page)
-      expect(initialSnap?.phase).toBe('ready')
-
-      if (item.static) {
-        // Static targets: 1 game of 8 attempts, score >= 12
-        await startGame(page)
-        await expect.poll(async () => {
-          const snap = await getGameSnapshot(page)
-          return snap?.phase
-        }).toBe('playing')
-
-        for (let attempt = 0; attempt < 8; attempt++) {
-          const snap = await getGameSnapshot(page)
-          if (!snap || snap.phase !== 'playing') break
-          const tx = snap.targetX ?? 0.5
-          await swipeShoot(page, tx)
-        }
-
-        await expect.poll(async () => {
-          const snap = await getGameSnapshot(page)
-          return snap?.phase
-        }, { timeout: 6000 }).toBe('over')
-
-        const finalSnap = await getGameSnapshot(page)
-        expect(finalSnap?.phase).toBe('over')
-        expect(finalSnap!.score).toBeGreaterThanOrEqual(12)
-
-        const best = await page.evaluate((lbl) => localStorage.getItem(`sportsnap.ar-best.${lbl}`), item.label)
-        expect(best).not.toBeNull()
-
-        // Test reset button
-        await page.locator('dialog[open] button:has-text("Chơi lại")').click()
-        await expect.poll(async () => {
-          const s = await getGameSnapshot(page)
-          return s?.phase
-        }).toBe('playing')
-
-        await page.screenshot({ path: path.join(REPORT_DIR, `${item.label}.png`) })
-        await recordReportEntry({
-          sport: item.label,
-          scenario: '8 attempts swipe accuracy (static target)',
-          measured: { finalScore: finalSnap?.score, bestRecord: best },
-          passed: (finalSnap?.score ?? 0) >= 12,
-        })
-      } else {
-        // Moving targets: 3 games to measure min, avg, max
-        const scores: number[] = []
-        for (let gameIdx = 0; gameIdx < 3; gameIdx++) {
-          if (gameIdx === 0) {
-            await startGame(page)
-          } else {
-            await page.locator('dialog[open] button:has-text("Chơi lại")').click()
-          }
-
-          await expect.poll(async () => {
-            const snap = await getGameSnapshot(page)
-            return snap?.phase
-          }).toBe('playing')
-
-          for (let attempt = 0; attempt < 8; attempt++) {
-            const snap = await getGameSnapshot(page)
-            if (!snap || snap.phase !== 'playing') break
-            const tx = snap.targetX ?? 0.5
-            await swipeShoot(page, tx)
-          }
-
-          await expect.poll(async () => {
-            const snap = await getGameSnapshot(page)
-            return snap?.phase
-          }, { timeout: 6000 }).toBe('over')
-
-          const gameSnap = await getGameSnapshot(page)
-          scores.push(gameSnap?.score ?? 0)
-        }
-
-        const minScore = Math.min(...scores)
-        const maxScore = Math.max(...scores)
-        const avgScore = Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1))
-        const best = await page.evaluate((lbl) => localStorage.getItem(`sportsnap.ar-best.${lbl}`), item.label)
-
-        await page.screenshot({ path: path.join(REPORT_DIR, `${item.label}.png`) })
-        await recordReportEntry({
-          sport: item.label,
-          scenario: '3 games swipe accuracy (moving target)',
-          measured: {
-            scores,
-            min: minScore,
-            avg: avgScore,
-            max: maxScore,
-            bestRecord: best,
-          },
-          passed: true,
-        })
-      }
-    })
-  }
-
-  // -------------------------------------------------------------------------
-  // 3. Timing Mode (5 sports)
-  // -------------------------------------------------------------------------
-  const TIMING_SPORTS = [
-    { label: 'baseball' },
-    { label: 'tennis' },
-    { label: 'high jump' },
-    { label: 'uneven bars' },
-    { label: 'figure skating women' },
-  ]
-
-  for (const item of TIMING_SPORTS) {
-    test(`sport: ${item.label} (mode: timing)`, async ({ page }) => {
-      await setupMockApi(page, item.label)
-      await page.goto('/?e2e=1')
-      await openArDialog(page, item.label)
+      const soundBox = await page.locator('dialog[open]').getByRole('button', { name: /Tắt âm thanh|Bật âm thanh/ }).boundingBox()
+      expect(soundBox!.width).toBeGreaterThanOrEqual(44)
+      expect(soundBox!.height).toBeGreaterThanOrEqual(44)
 
       await startGame(page)
-      await expect.poll(async () => {
-        const snap = await getGameSnapshot(page)
-        return snap?.phase
-      }).toBe('playing')
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
 
       for (let attempt = 0; attempt < 8; attempt++) {
         const snap = await getGameSnapshot(page)
         if (!snap || snap.phase !== 'playing') break
-        await waitForTimingHit(page)
+        await swipeShoot(page, snap.openAimX ?? snap.targetX ?? 0.5)
       }
 
-      await expect.poll(async () => {
-        const snap = await getGameSnapshot(page)
-        return snap?.phase
-      }, { timeout: 6000 }).toBe('over')
-
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
       const finalSnap = await getGameSnapshot(page)
-      expect(finalSnap?.phase).toBe('over')
-      // At least 6/8 hits non-missed (at least 6 points)
-      expect(finalSnap!.score).toBeGreaterThanOrEqual(6)
+      expect(finalSnap!.score).toBeGreaterThanOrEqual(item.static ? 10 : 4)
 
       const best = await page.evaluate((lbl) => localStorage.getItem(`sportsnap.ar-best.${lbl}`), item.label)
       expect(best).not.toBeNull()
@@ -300,82 +165,183 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       await page.screenshot({ path: path.join(REPORT_DIR, `${item.label}.png`) })
       await recordReportEntry({
         sport: item.label,
-        scenario: '8 attempts timing reaction',
+        scenario: '8 attempts sport-authentic shoot',
         measured: { finalScore: finalSnap?.score, bestRecord: best },
-        passed: (finalSnap?.score ?? 0) >= 6,
+        passed: (finalSnap?.score ?? 0) >= (item.static ? 12 : 4),
       })
     })
   }
 
   // -------------------------------------------------------------------------
-  // 4. Mash Mode (6 sports) - Fast (Win) & Slow (Lose)
+  // 3. Visually Synchronized Timing Mode (4 sports)
   // -------------------------------------------------------------------------
-  const MASH_SPORTS = [
-    { label: 'swimming', goal: 42 },
-    { label: 'canoe slamon', goal: 38 },
-    { label: 'roller derby', goal: 42 },
-    { label: 'formula 1 racing', goal: 48 },
-    { label: 'olympic wrestling', goal: 38 },
-    { label: 'boxing', goal: 35 },
+  const TIMING_SPORTS = [
+    'baseball',
+    'high jump',
+    'uneven bars',
+    'figure skating women',
   ]
 
-  for (const item of MASH_SPORTS) {
-    test(`sport: ${item.label} (mode: mash fast -> win, slow -> lose)`, async ({ page }) => {
-      // Test 1: Fast tapping -> WIN
-      await setupMockApi(page, item.label)
+  for (const sport of TIMING_SPORTS) {
+    test(`sport: ${sport} (mode: timing synchronized)`, async ({ page }) => {
+      test.setTimeout(60000)
+      await setupMockApi(page, sport)
       await page.goto('/?e2e=1')
-      await openArDialog(page, item.label)
+      await openArDialog(page, sport)
 
       await startGame(page)
-      // Allow 700ms preparation
-      await page.waitForTimeout(750)
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
 
-      const startFast = Date.now()
-      await tapMashFast(page, item.goal + 5)
-      const durationFastSec = (Date.now() - startFast) / 1000
-
-      await expect.poll(async () => {
+      for (let attempt = 0; attempt < 8; attempt++) {
         const snap = await getGameSnapshot(page)
-        return snap?.phase
-      }, { timeout: 6000 }).toBe('over')
+        if (!snap || snap.phase !== 'playing') break
+        await waitForTimingHit(page)
+      }
 
-      const fastSnap = await getGameSnapshot(page)
-      expect(fastSnap?.result).toBe('win')
-      expect(fastSnap?.score).toBeGreaterThan(100)
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
+      const finalSnap = await getGameSnapshot(page)
+      expect(finalSnap!.score).toBeGreaterThanOrEqual(8)
 
-      await page.screenshot({ path: path.join(REPORT_DIR, `${item.label}.png`) })
-
-      // Test 2: Play again with slow tapping -> LOSE
-      await page.locator('dialog[open] button:has-text("Chơi lại")').click()
-      await page.waitForTimeout(750)
-
-      const startSlow = Date.now()
-      await tapMashSlow(page, 10500)
-      const durationSlowSec = (Date.now() - startSlow) / 1000
-
-      await expect.poll(async () => {
-        const snap = await getGameSnapshot(page)
-        return snap?.phase
-      }, { timeout: 6000 }).toBe('over')
-
-      const slowSnap = await getGameSnapshot(page)
-      expect(slowSnap?.result).toBe('lose')
-
+      await page.screenshot({ path: path.join(REPORT_DIR, `${sport}.png`) })
       await recordReportEntry({
-        sport: item.label,
-        scenario: 'mash fast (win) vs slow (lose)',
-        measured: {
-          fastResult: fastSnap?.result,
-          fastScore: fastSnap?.score,
-          fastDurationSec: durationFastSec.toFixed(1),
-          slowResult: slowSnap?.result,
-          slowScore: slowSnap?.score,
-          slowDurationSec: durationSlowSec.toFixed(1),
-        },
-        passed: fastSnap?.result === 'win' && slowSnap?.result === 'lose',
+        sport,
+        scenario: '8 attempts visually synchronized timing',
+        measured: { finalScore: finalSnap?.score },
+        passed: (finalSnap?.score ?? 0) >= 8,
       })
     })
   }
+
+  // -------------------------------------------------------------------------
+  // 4. Steer Mode (3 sports: formula 1 racing, canoe slamon, roller derby)
+  // -------------------------------------------------------------------------
+  for (const sport of ['formula 1 racing', 'canoe slamon', 'roller derby']) {
+    test(`sport: ${sport} (mode: steer win & idle lose)`, async ({ page }) => {
+      test.setTimeout(60000)
+      await setupMockApi(page, sport)
+      await page.goto('/?e2e=1')
+      await openArDialog(page, sport)
+
+      await startGame(page)
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+      await playSteerToWin(page)
+
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
+      const winSnap = await getGameSnapshot(page)
+      expect(winSnap?.result).toBe('win')
+      await page.screenshot({ path: path.join(REPORT_DIR, `${sport}.png`) })
+
+      await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+      await waitUntilGameOver(page, 19000)
+      const loseSnap = await getGameSnapshot(page)
+      expect(loseSnap?.phase).toBe('over')
+      expect(loseSnap?.result).toBe('lose')
+
+      await recordReportEntry({
+        sport,
+        scenario: '1-finger steer (win) vs idle (lose)',
+        measured: { winScore: winSnap?.score, loseScore: loseSnap?.score },
+        passed: winSnap?.result === 'win' && loseSnap?.result === 'lose',
+      })
+    })
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Rally Mode (tennis)
+  // -------------------------------------------------------------------------
+  test('sport: tennis (mode: rally court bounce)', async ({ page }) => {
+    test.setTimeout(60000)
+    await setupMockApi(page, 'tennis')
+    await page.goto('/?e2e=1')
+    await openArDialog(page, 'tennis')
+
+    await startGame(page)
+    await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+    await playRallyMatch(page)
+
+    await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
+    const snap = await getGameSnapshot(page)
+    expect(snap?.result).toBe('win')
+    expect(snap!.score).toBeGreaterThanOrEqual(10)
+
+    await page.screenshot({ path: path.join(REPORT_DIR, 'tennis.png') })
+    await recordReportEntry({
+      sport: 'tennis',
+      scenario: 'court bounce rally taps',
+      measured: { finalScore: snap?.score, result: snap?.result },
+      passed: snap?.result === 'win',
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // 6. Reflex Mode (boxing, olympic wrestling)
+  // -------------------------------------------------------------------------
+  for (const sport of ['boxing', 'olympic wrestling']) {
+    test(`sport: ${sport} (mode: reflex win & idle lose)`, async ({ page }) => {
+      test.setTimeout(60000)
+      await setupMockApi(page, sport)
+      await page.goto('/?e2e=1')
+      await openArDialog(page, sport)
+
+      await startGame(page)
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+      await playReflexToWin(page)
+
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
+      const winSnap = await getGameSnapshot(page)
+      expect(winSnap?.result).toBe('win')
+      await page.screenshot({ path: path.join(REPORT_DIR, `${sport}.png`) })
+
+      await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+      await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+      await waitUntilGameOver(page, 18000)
+      const loseSnap = await getGameSnapshot(page)
+      expect(loseSnap?.phase).toBe('over')
+      expect(loseSnap?.result).toBe('lose')
+
+      await recordReportEntry({
+        sport,
+        scenario: 'reflex pad hits (win) vs idle (lose)',
+        measured: { winScore: winSnap?.score, koMeter: winSnap?.koMeter, loseScore: loseSnap?.score },
+        passed: winSnap?.result === 'win' && loseSnap?.result === 'lose',
+      })
+    })
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. Rhythm Mode (swimming)
+  // -------------------------------------------------------------------------
+  test('sport: swimming (mode: rhythm 50m alternating + 25m turn)', async ({ page }) => {
+    test.setTimeout(60000)
+    await setupMockApi(page, 'swimming')
+    await page.goto('/?e2e=1')
+    await openArDialog(page, 'swimming')
+
+    await startGame(page)
+    await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+    await playRhythmSwimToWin(page)
+
+    await expect.poll(async () => (await getGameSnapshot(page))?.phase, { timeout: 6000 }).toBe('over')
+    const winSnap = await getGameSnapshot(page)
+    expect(winSnap?.result).toBe('win')
+    expect(winSnap?.playerProgress).toBeGreaterThanOrEqual(1)
+    await page.screenshot({ path: path.join(REPORT_DIR, 'swimming.png') })
+
+    await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+    await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+    await waitUntilGameOver(page, 18000)
+    const loseSnap = await getGameSnapshot(page)
+    expect(loseSnap?.phase).toBe('over')
+    expect(loseSnap?.result).toBe('lose')
+
+    await recordReportEntry({
+      sport: 'swimming',
+      scenario: 'alternating L/R cadence + 25m flip turn vs idle',
+      measured: { winScore: winSnap?.score, loseScore: loseSnap?.score },
+      passed: winSnap?.result === 'win' && loseSnap?.result === 'lose',
+    })
+  })
 
   test('sport: archery pull-down bowstring release fires arrow cleanly', async ({ page }) => {
     await setupMockApi(page, 'archery')

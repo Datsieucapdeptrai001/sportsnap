@@ -142,7 +142,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     rules: [
       { title: 'Không dùng tay chơi bóng', desc: 'Cầu thủ ngoài thủ môn trong vòng cấm không được cố ý chạm bóng bằng tay hoặc cánh tay.' },
       { title: 'Luật Việt vị (Offside)', desc: 'Cầu thủ tấn công ở phần sân đối phương không được đứng gần đường biên ngang hơn bóng và cầu thủ phòng ngự áp chót tại thời điểm đồng đội chuyền bóng.' },
-      { title: 'Bóng ngoài cuộc & tái khởi động', desc: 'Bóng đi hết biên dọc -> ném biên; biên ngang chạm hậu vệ -> phạt góc; chạm tiền đạo -> phát bóng lên.' },
+      { title: 'Bóng ngoài cuộc & tái khởi động', desc: 'Bóng đi hết biên dọc → ném biên; biên ngang chạm hậu vệ → phạt góc; chạm tiền đạo → phát bóng lên.' },
       { title: 'Phạt đền (Penalty 11m)', desc: 'Lỗi trực tiếp của đội phòng ngự xảy ra bên trong vòng cấm địa 16m50 dẫn đến quả sút phạt đền 1 đấu 1.' },
       { title: 'Thay người & bù giờ', desc: 'Mỗi đội được thay tối đa 5 cầu thủ trong 3 lượt dừng trận (chuẩn FIFA hiện hành).' },
     ],
@@ -206,7 +206,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     fouls: [
       { name: 'Lỗi cá nhân (Personal Foul)', severity: 'warn', desc: 'Đẩy, kéo tay, chặn người trái luật. Đủ 5 lỗi (FIBA) hoặc 6 lỗi (NBA) bị truất quyền thi đấu.' },
       { name: 'Lỗi đồng đội (Team Bonus)', severity: 'warn', desc: 'Từ lỗi đồng đội thứ 5 trong cùng 1 hiệp, mọi lỗi tiếp theo đều thưởng 2 quả ném phạt.' },
-      { name: 'Lỗi phản thể thao / Kỹ thuật', severity: 'danger', desc: 'Phạm lỗi nguy hiểm không nhằm vào bóng hoặc tranh cãi trọng tài -> đối phương ném phạt + giữ quyền kiểm soát bóng.' },
+      { name: 'Lỗi phản thể thao / Kỹ thuật', severity: 'danger', desc: 'Phạm lỗi nguy hiểm không nhằm vào bóng hoặc tranh cãi trọng tài → đối phương ném phạt + giữ quyền kiểm soát bóng.' },
     ],
     glossary: [
       { term: 'Double Dribble', def: 'Nhồi bóng bằng cả 2 tay cùng lúc hoặc ngừng rồi nhồi lại.' },
@@ -253,14 +253,14 @@ export const SPORT_RULES: readonly SportRule[] = [
     ],
     objective: 'Đánh bóng qua lưới sao cho bóng chạm mặt sân trong vạch biên đối phương, hoặc buộc đối phương đánh hỏng/phạm lỗi. Mọi pha bóng đều ghi điểm bất kể bên nào phát bóng.',
     rules: [
-      { title: 'Tối đa 3 lần chạm bóng', desc: 'Mỗi đội được chạm bóng tối đa 3 lần (bước 1 -> chuyền hai -> đập) để đưa sang lưới. Pha chắn bóng (Block) không tính vào 3 lần này.' },
+      { title: 'Tối đa 3 lần chạm bóng', desc: 'Mỗi đội được chạm bóng tối đa 3 lần (bước 1 → chuyền hai → đập) để đưa sang lưới. Pha chắn bóng (Block) không tính vào 3 lần này.' },
       { title: 'Không chạm bóng 2 lần liên tiếp', desc: 'Một cầu thủ không được chạm bóng 2 nhịp liền nhau (trừ sau pha chắn bóng).' },
       { title: 'Xoay vòng vị trí', desc: 'Khi đội đỡ phát bóng giành điểm và lấy lại quyền phát bóng, cả 6 cầu thủ phải xoay 1 vị trí theo chiều kim đồng hồ.' },
       { title: 'Luật hàng sau & vạch 3 mét', desc: '3 cầu thủ hàng sau (vị trí 1, 6, 5) chỉ được nhảy đập bóng tấn công từ sau vạch 3 m (không dẫm vạch).' },
       { title: 'Vai trò Libero', desc: 'Cầu thủ mặc áo khác màu chuyên phòng thủ hàng sau: ra vào không giới hạn lượt nhưng không được đập bóng trên mép lưới hoặc chắn bóng.' },
     ],
     fouls: [
-      { name: 'Chạm lưới (Net Touch)', severity: 'warn', desc: 'Chạm vào lưới trong khi thực hiện hành động chơi bóng -> mất điểm ngay.' },
+      { name: 'Chạm lưới (Net Touch)', severity: 'warn', desc: 'Chạm vào lưới trong khi thực hiện hành động chơi bóng → mất điểm ngay.' },
       { name: 'Dính bóng / Hai chạm', severity: 'warn', desc: 'Giữ, ném bóng hoặc đánh bóng chạm 2 bộ phận liên tiếp khi chuyền hai.' },
       { name: 'Dẫm vạch phát bóng / Lỗi vị trí', severity: 'muted', desc: 'Chân chạm vạch biên ngang khi phát bóng hoặc đứng sai thứ tự xoay vòng lúc phát.' },
     ],
@@ -316,15 +316,15 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Cướp chốt (Stealing Base)', desc: 'Người đang ở chốt có thể chạy sang chốt kế tiếp ngay khi Pitcher bắt đầu động tác ném, nhưng dễ bị Catcher ném bắt loại.' },
     ],
     fouls: [
-      { name: 'Foul Ball (Bóng ngoài biên)', severity: 'muted', desc: 'Bóng rơi ngoài 2 đường biên 90 độ -> tính 1 Strike (không gây Strike thứ 3 trừ lỗi Bunt).' },
-      { name: 'Balk (Động tác giả lỗi)', severity: 'warn', desc: 'Pitcher làm động tác lừa sai quy định khi có người trên chốt -> mọi người chạy được tiến thêm 1 chốt.' },
-      { name: 'Hit by Pitch (Ném trúng người)', severity: 'warn', desc: 'Pitcher ném bóng trúng người đánh -> Batter được lên chốt 1 ngay.' },
+      { name: 'Foul Ball (Bóng ngoài biên)', severity: 'muted', desc: 'Bóng rơi ngoài 2 đường biên 90 độ → tính 1 Strike (không gây Strike thứ 3 trừ lỗi Bunt).' },
+      { name: 'Balk (Động tác giả lỗi)', severity: 'warn', desc: 'Pitcher làm động tác lừa sai quy định khi có người trên chốt → mọi người chạy được tiến thêm 1 chốt.' },
+      { name: 'Hit by Pitch (Ném trúng người)', severity: 'warn', desc: 'Pitcher ném bóng trúng người đánh → Batter được lên chốt 1 ngay.' },
     ],
     glossary: [
       { term: 'Inning (Hiệp)', def: 'Một lượt gồm cả hai đội đều được tấn công (mỗi bên đến 3 Outs).' },
       { term: 'Strike Zone', def: 'Vùng không gian phía trên chốt nhà, từ đầu gối đến giữa ngực người đánh.' },
       { term: 'Double Play', def: 'Một pha phòng thủ liên hoàn loại liền 2 cầu thủ tấn công.' },
-      { term: 'Grand Slam', def: 'Cú Home Run khi cả 3 chốt đều đang có người -> ghi liền 4 điểm.' },
+      { term: 'Grand Slam', def: 'Cú Home Run khi cả 3 chốt đều đang có người → ghi liền 4 điểm.' },
     ],
     aiCues: 'Sân đất hình kim cương xen cỏ xanh, cầu thủ đội mũ lưỡi trai hoặc mũ bảo hộ cầm gậy dài, người bắt bóng (Catcher) đeo mặt nạ giáp ngực ngồi xổm sau chốt nhà, găng tay da cỡ lớn.',
     confusedWith: ['golf', 'american football'],
@@ -374,9 +374,9 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Kết thúc một pha bóng', desc: 'Pha bóng dừng khi đầu gối/khuỷu tay người cầm bóng chạm đất sau khi bị cản, bóng ra biên, hoặc đường chuyền không thành công.' },
     ],
     fouls: [
-      { name: 'False Start / Offside', severity: 'warn', desc: 'Di chuyển sớm trước khi phát bóng (Snap) hoặc đứng lấn vạch -> phạt lùi 5 yard.' },
-      { name: 'Holding (Kéo giữ trái phép)', severity: 'warn', desc: 'Túm áo, ôm giữ cầu thủ không cầm bóng -> phạt 10 yard (tấn công) hoặc 5 yard + First Down (phòng thủ).' },
-      { name: 'Pass Interference / Personal Foul', severity: 'danger', desc: 'Cản người bắt bóng trước khi bóng tới hoặc húc mũ bảo hiểm (Targeting) -> phạt 15 yard hoặc đặt bóng tại điểm lỗi.' },
+      { name: 'False Start / Offside', severity: 'warn', desc: 'Di chuyển sớm trước khi phát bóng (Snap) hoặc đứng lấn vạch → phạt lùi 5 yard.' },
+      { name: 'Holding (Kéo giữ trái phép)', severity: 'warn', desc: 'Túm áo, ôm giữ cầu thủ không cầm bóng → phạt 10 yard (tấn công) hoặc 5 yard + First Down (phòng thủ).' },
+      { name: 'Pass Interference / Personal Foul', severity: 'danger', desc: 'Cản người bắt bóng trước khi bóng tới hoặc húc mũ bảo hiểm (Targeting) → phạt 15 yard hoặc đặt bóng tại điểm lỗi.' },
     ],
     glossary: [
       { term: 'Quarterback (QB)', def: 'Nhạc trưởng hàng công, người nhận bóng Snap để chuyền hoặc điều phối lối chơi.' },
@@ -415,7 +415,7 @@ export const SPORT_RULES: readonly SportRule[] = [
       players: '6 vs 6 (1 thủ môn)',
       duration: '3 hiệp × 20 phút',
       venue: 'Sân băng 60 × 30 m',
-      equipment: 'Gậy hockey, puck đen, giày trượt băng',
+      equipment: 'Gậy hockey băng, puck đen, giày trượt băng',
     },
     scoring: [
       { label: 'Bàn thắng', value: '+1 bàn', desc: 'Đĩa puck vượt hoàn toàn qua vạch đỏ khung thành' },
@@ -431,8 +431,8 @@ export const SPORT_RULES: readonly SportRule[] = [
     ],
     fouls: [
       { name: 'Lỗi nhẹ (Minor Penalty — 2 phút)', severity: 'warn', desc: 'Ngáng chân (Tripping), móc gậy (Hooking), gậy cao (High-sticking). Đội bị thiếu 1 người trong 2 phút hoặc tới khi bị thủng lưới.' },
-      { name: 'Lỗi nặng (Major Penalty — 5 phút)', severity: 'danger', desc: 'Đánh nhau, va chạm mạnh gây chấn thương -> ngồi ghế phạt đủ 5 phút dù đội nhà bị ghi bàn.' },
-      { name: 'Lỗi truất quyền (Game Misconduct)', severity: 'danger', desc: 'Hành vi nguy hiểm cực đoan hoặc xúc phạm trọng tài -> rời sân cả trận.' },
+      { name: 'Lỗi nặng (Major Penalty — 5 phút)', severity: 'danger', desc: 'Đánh nhau, va chạm mạnh gây chấn thương → ngồi ghế phạt đủ 5 phút dù đội nhà bị ghi bàn.' },
+      { name: 'Lỗi truất quyền (Game Misconduct)', severity: 'danger', desc: 'Hành vi nguy hiểm cực đoan hoặc xúc phạm trọng tài → rời sân cả trận.' },
     ],
     glossary: [
       { term: 'Puck', def: 'Đĩa cao su lưu hóa màu đen đường kính 7,6 cm, nặng ~170 g.' },
@@ -486,8 +486,8 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Bóng nguy hiểm (Dangerous Play)', desc: 'Không được hất bóng bổng nguy hiểm hướng vào người đối thủ ở cự ly gần.' },
     ],
     fouls: [
-      { name: 'Thẻ xanh (Cảnh cáo + 2 phút)', severity: 'warn', desc: 'Phạm lỗi nhẹ hoặc câu giờ -> rời sân tạm thời 2 phút.' },
-      { name: 'Thẻ vàng (Tối thiểu 5 phút)', severity: 'warn', desc: 'Phạm lỗi lặp lại hoặc vào gậy nguy hiểm -> rời sân từ 5 đến 10 phút.' },
+      { name: 'Thẻ xanh (Cảnh cáo + 2 phút)', severity: 'warn', desc: 'Phạm lỗi nhẹ hoặc câu giờ → rời sân tạm thời 2 phút.' },
+      { name: 'Thẻ vàng (Tối thiểu 5 phút)', severity: 'warn', desc: 'Phạm lỗi lặp lại hoặc vào gậy nguy hiểm → rời sân từ 5 đến 10 phút.' },
       { name: 'Thẻ đỏ & Penalty Stroke', severity: 'danger', desc: 'Lỗi nghiêm trọng bị truất quyền; lỗi ngăn bàn thắng rõ ràng trong vòng D chịu phạt đền 1 vs 1 ở cự ly 6,4 m.' },
     ],
     glossary: [
@@ -527,7 +527,7 @@ export const SPORT_RULES: readonly SportRule[] = [
       players: '4 vs 4 kỵ sĩ + ngựa',
       duration: '4–6 hiệp (Chukker 7p)',
       venue: 'Sân cỏ 275 × 146 m',
-      equipment: 'Ngựa polo, gậy mallet tre, bóng nhựa',
+      equipment: 'Ngựa mã cầu, gậy mallet tre, bóng nhựa',
     },
     scoring: [
       { label: 'Bàn thắng', value: '+1 bàn', desc: 'Đánh bóng vượt qua giữa 2 cột khung thành rộng 7,3 m (không có xà ngang)' },
@@ -542,7 +542,7 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Đổi sân sau mỗi bàn thắng', desc: 'Để triệt tiêu lợi thế hướng gió và ánh nắng trên sân rộng 275 m, cứ có 1 bàn thắng là hai đội lập tức đổi bên.' },
     ],
     fouls: [
-      { name: 'Crossing the Line (Cắt đường bóng)', severity: 'danger', desc: 'Cắt ngang trước mũi ngựa đang có quyền ưu tiên -> lỗi nguy hiểm nhất trong mã cầu.' },
+      { name: 'Crossing the Line (Cắt đường bóng)', severity: 'danger', desc: 'Cắt ngang trước mũi ngựa đang có quyền ưu tiên → lỗi nguy hiểm nhất trong mã cầu.' },
       { name: 'Móc gậy trái luật (Improper Hook)', severity: 'warn', desc: 'Vươn gậy qua lưng ngựa đối thủ hoặc móc gậy cao hơn vai người cưỡi.' },
       { name: 'Phạt đánh tự do (30 / 40 / 60 yard)', severity: 'warn', desc: 'Tùy mức độ lỗi, đội hưởng phạt được đánh bóng không bị kèm từ cự ly 30 yard (gôn trống) đến 60 yard.' },
     ],
@@ -577,7 +577,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     icon: '🥊',
     category: 'combat-speed',
     catLabel: 'Đối kháng & Tốc độ',
-    federation: 'World Boxing / IBA',
+    federation: 'IBA (Liên đoàn Quyền anh Quốc tế)',
     summary: 'Hai võ sĩ cùng hạng cân đối kháng trên võ đài hình vuông, chỉ sử dụng các cú đấm bằng găng tay vào vùng đầu và thân trên.',
     facts: {
       players: '1 vs 1 theo hạng cân',
@@ -598,9 +598,9 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Hệ thống 10-Point Must', desc: 'Người thắng hiệp luôn nhận 10 điểm, người thua nhận 9 (hiệp sát nút), 8 (áp đảo hoặc bị đếm), 7 (áp đảo hoàn toàn).' },
     ],
     fouls: [
-      { name: 'Đấm dưới thắt lưng (Low Blow) / Đấm gáy', severity: 'danger', desc: 'Vùng cấm cực kỳ nguy hiểm -> bị cảnh cáo, trừ 1 điểm hoặc truất quyền ngay nếu cố ý.' },
+      { name: 'Đấm dưới thắt lưng (Low Blow) / Đấm gáy', severity: 'danger', desc: 'Vùng cấm cực kỳ nguy hiểm → bị cảnh cáo, trừ 1 điểm hoặc truất quyền ngay nếu cố ý.' },
       { name: 'Húc đầu / Giữ và đấm (Holding)', severity: 'warn', desc: 'Ôm giữ đối thủ kéo dài hoặc cúi thấp đầu dưới thắt lưng đối phương.' },
-      { name: 'Đánh sau tiếng kẻng / Đánh người đã ngã', severity: 'danger', desc: 'Vi phạm nghiêm trọng tinh thần thể thao -> trừ điểm nặng hoặc xử thua (DQ).' },
+      { name: 'Đánh sau tiếng kẻng / Đánh người đã ngã', severity: 'danger', desc: 'Vi phạm nghiêm trọng tinh thần thể thao → trừ điểm nặng hoặc xử thua (DQ).' },
     ],
     glossary: [
       { term: 'Jab / Cross / Hook / Uppercut', def: '4 đòn đấm cơ bản: đấm thẳng tay trước, đấm thẳng tay sau, móc ngang và móc ngược.' },
@@ -652,16 +652,16 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Hai thể thức: Tự do & Cổ điển', desc: 'Vật Tự do (Freestyle) cho phép tấn công và khóa chân; Vật Cổ điển (Greco-Roman) chỉ được nắm giữ và tấn công từ thắt lưng trở lên.' },
       { title: 'Thắng cách biệt kỹ thuật (Technical Superiority)', desc: 'Trận đấu kết thúc ngay nếu một đô vật dẫn trước 10 điểm (Tự do) hoặc 8 điểm (Cổ điển).' },
       { title: 'Quy tắc chống thụ động (Passivity)', desc: 'Đô vật né tránh giao tranh sẽ bị cảnh cáo; ở Vật Tự do có đồng hồ 30 giây buộc ghi điểm, nếu không đối phương được +1đ.' },
-      { title: 'Tiêu chí phá hòa (Criteria)', desc: 'Nếu bằng điểm khi hết giờ: ưu tiên người có đòn ghi điểm giá trị cao nhất -> ít cảnh cáo hơn -> người ghi điểm cuối cùng.' },
+      { title: 'Tiêu chí phá hòa (Criteria)', desc: 'Nếu bằng điểm khi hết giờ: ưu tiên người có đòn ghi điểm giá trị cao nhất → ít cảnh cáo hơn → người ghi điểm cuối cùng.' },
       { title: 'Không đánh đấm hay bẻ khớp', desc: 'Đấu vật hoàn toàn dựa trên kỹ thuật vật, đè, quật; tuyệt đối cấm đấm, đá, siết cổ hoặc bẻ ngược khớp.' },
     ],
     fouls: [
-      { name: 'Chạm chân (Ở Vật Cổ điển)', severity: 'warn', desc: 'Dùng chân gài hoặc nắm dưới thắt lưng -> phạt cảnh cáo và cộng 2 điểm cho đối thủ.' },
-      { name: 'Khóa siết nguy hiểm / Chạy ra ngoài né đòn', severity: 'danger', desc: 'Khóa cổ ngạt thở, bẻ ngón tay hoặc cố tình chạy khỏi thảm tránh bị đè vai -> trừ điểm hoặc truất quyền.' },
+      { name: 'Chạm chân (Ở Vật Cổ điển)', severity: 'warn', desc: 'Dùng chân gài hoặc nắm dưới thắt lưng → phạt cảnh cáo và cộng 2 điểm cho đối thủ.' },
+      { name: 'Khóa siết nguy hiểm / Chạy ra ngoài né đòn', severity: 'danger', desc: 'Khóa cổ ngạt thở, bẻ ngón tay hoặc cố tình chạy khỏi thảm tránh bị đè vai → trừ điểm hoặc truất quyền.' },
       { name: 'Thụ động lặp lại', severity: 'muted', desc: 'Nhận cảnh cáo dẫn đến mất 1 điểm hoặc bị đặt vào tư thế phòng thủ nằm sàn (Par Terre).' },
     ],
     glossary: [
-      { term: 'Pin / Fall', def: 'Đè hai bả vai đối thủ áp xuống mặt thảm -> thắng tuyệt đối lập tức.' },
+      { term: 'Pin / Fall', def: 'Đè hai bả vai đối thủ áp xuống mặt thảm → thắng tuyệt đối lập tức.' },
       { term: 'Takedown', def: 'Kỹ thuật đưa đối thủ từ tư thế đứng xuống sàn và chiếm thế khống chế.' },
       { term: 'Par Terre', def: 'Tư thế nằm sấp phòng thủ trên thảm trong khi đối phương áp sát từ trên.' },
       { term: 'Singlet', def: 'Trang phục áo liền quần ôm sát màu xanh hoặc đỏ đặc trưng của đô vật.' },
@@ -712,9 +712,9 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Chuyền ngôi sao (Star Pass)', desc: 'Khi bế tắc, Jammer có thể tháo bọc mũ ngôi sao chuyền tận tay cho Pivot để Pivot tiếp tục nhiệm vụ ghi điểm.' },
     ],
     fouls: [
-      { name: 'Back Block / High Block', severity: 'danger', desc: 'Đẩy từ sau lưng hoặc va chạm vào vùng đầu/cổ -> ngồi ghế phạt Penalty Box 30 giây.' },
-      { name: 'Forearms / Direction', severity: 'warn', desc: 'Dùng cùi chỏ đẩy, kéo áo hoặc chặn khi đang trượt ngược chiều kim đồng hồ -> phạt 30 giây.' },
-      { name: 'Cutting the Track', severity: 'warn', desc: 'Bị đẩy ra ngoài vạch biên rồi quay vào sân ở vị trí phía trước đối thủ đã đẩy mình -> phạt 30 giây.' },
+      { name: 'Back Block / High Block', severity: 'danger', desc: 'Đẩy từ sau lưng hoặc va chạm vào vùng đầu/cổ → ngồi ghế phạt Penalty Box 30 giây.' },
+      { name: 'Forearms / Direction', severity: 'warn', desc: 'Dùng cùi chỏ đẩy, kéo áo hoặc chặn khi đang trượt ngược chiều kim đồng hồ → phạt 30 giây.' },
+      { name: 'Cutting the Track', severity: 'warn', desc: 'Bị đẩy ra ngoài vạch biên rồi quay vào sân ở vị trí phía trước đối thủ đã đẩy mình → phạt 30 giây.' },
     ],
     glossary: [
       { term: 'Jam', def: 'Mỗi lượt thi đấu ngắn kéo dài tối đa 2 phút trong hiệp 30 phút.' },
@@ -762,14 +762,14 @@ export const SPORT_RULES: readonly SportRule[] = [
     objective: 'Hoàn thành đủ số vòng của chặng đua Grand Prix trong thời gian ngắn nhất để tích lũy điểm cho cả Bảng xếp hạng Tay đua và Đội đua (Constructors) suốt mùa giải.',
     rules: [
       { title: 'Vòng phân hạng Q1 – Q2 – Q3', desc: 'Diễn ra ngày thứ Bảy để xếp vị trí xuất phát (Grid); người nhanh nhất Q3 giành vị trí đầu tiên (Pole Position).' },
-      { title: 'Bắt buộc dùng 2 loại lốp khi trời khô', desc: 'Nếu chặng đua không mưa, mọi tay đua phải sử dụng tối thiểu 2 hợp chất lốp khác nhau (Đỏ Mềm / Vàng Trung / Trắng Cứng) -> bắt buộc tối thiểu 1 lần vào Pit Stop.' },
+      { title: 'Bắt buộc dùng 2 loại lốp khi trời khô', desc: 'Nếu chặng đua không mưa, mọi tay đua phải sử dụng tối thiểu 2 hợp chất lốp khác nhau (Đỏ Mềm / Vàng Trung / Trắng Cứng) → bắt buộc tối thiểu 1 lần vào Pit Stop.' },
       { title: 'Hệ thống mở cánh gió (DRS)', desc: 'Khi cách xe trước dưới 1 giây tại điểm đo, tay đua được mở cánh gió sau trong vùng DRS để tăng tốc vượt mặt.' },
       { title: 'Giới hạn đường đua (Track Limits)', desc: 'Cả 4 bánh xe không được cùng lúc vượt qua vạch trắng mép đường để trục lợi thời gian.' },
       { title: 'Hệ thống cờ hiệu trường đua', desc: 'Cờ vàng: nguy hiểm, giảm tốc & cấm vượt; Xe an toàn (Safety Car): gom đoàn; Cờ xanh dương: nhường đường cho xe dẫn đầu sắp bắt vòng; Cờ đỏ: tạm dừng đua.' },
     ],
     fouls: [
       { name: 'Phạt +5 giây / +10 giây', severity: 'warn', desc: 'Xuất phát sớm (Jump Start), cắt cua vượt mặt không trả vị trí, vượt quá số lần vi phạm Track Limits hoặc gây va chạm nhẹ.' },
-      { name: 'Vượt tốc độ Pit Lane', severity: 'warn', desc: 'Chạy quá giới hạn tốc độ (thường 80 km/h) trong khu vực kỹ thuật -> phạt tiền hoặc phạt thời gian.' },
+      { name: 'Vượt tốc độ Pit Lane', severity: 'warn', desc: 'Chạy quá giới hạn tốc độ (thường 80 km/h) trong khu vực kỹ thuật → phạt tiền hoặc phạt thời gian.' },
       { name: 'Cờ đen (Loại khỏi chặng)', severity: 'danger', desc: 'Phớt lờ án phạt, lái xe gây nguy hiểm đặc biệt nghiêm trọng hoặc xe không đạt tiêu chuẩn kỹ thuật FIA.' },
     ],
     glossary: [
@@ -803,7 +803,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     icon: '🛶',
     category: 'combat-speed',
     catLabel: 'Đối kháng & Tốc độ',
-    federation: 'ICF (Canoe Slalom)',
+    federation: 'ICF (Liên đoàn Đua thuyền Quốc tế)',
     summary: 'Vận động viên chèo thuyền Kayak hoặc Canoe qua dòng nước xiết, luồn lách chính xác qua 18–25 cổng xanh (xuôi) và cổng đỏ (ngược).',
     facts: {
       players: 'Cá nhân (K1 hoặc C1)',
@@ -881,9 +881,9 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Thứ tự Bơi Hỗn hợp (Medley)', desc: 'Cá nhân: Bướm → Ngửa → Ếch → Tự do. Tiếp sức 4×100m hỗn hợp: Ngửa → Ếch → Bướm → Tự do (vì Ngửa xuất phát dưới nước).' },
     ],
     fouls: [
-      { name: 'Xuất phát phạm quy (False Start)', severity: 'danger', desc: 'Cử động rời bục trước tín hiệu -> bị loại (DQ) ngay lập tức.' },
-      { name: 'Sai kỹ thuật kiểu bơi / Chạm 1 tay', severity: 'danger', desc: 'Đập chân sải khi bơi ếch, hoặc chỉ chạm 1 tay khi quay vòng/về đích bơi ếch & bướm -> DQ.' },
-      { name: 'Lặn quá vạch 15 m / Chuyển tiếp sức sớm', severity: 'danger', desc: 'Lặn vượt phao đỏ 15 m hoặc người tiếp sức rời bục trước khi đồng đội chạm thành (-0,03s dung sai) -> DQ.' },
+      { name: 'Xuất phát phạm quy (False Start)', severity: 'danger', desc: 'Cử động rời bục trước tín hiệu → bị loại (DQ) ngay lập tức.' },
+      { name: 'Sai kỹ thuật kiểu bơi / Chạm 1 tay', severity: 'danger', desc: 'Đập chân sải khi bơi ếch, hoặc chỉ chạm 1 tay khi quay vòng/về đích bơi ếch & bướm → DQ.' },
+      { name: 'Lặn quá vạch 15 m / Chuyển tiếp sức sớm', severity: 'danger', desc: 'Lặn vượt phao đỏ 15 m hoặc người tiếp sức rời bục trước khi đồng đội chạm thành (-0,03s dung sai) → DQ.' },
     ],
     glossary: [
       { term: 'Flip Turn (Quay vòng lộn)', def: 'Kỹ thuật lộn người đạp chân đẩy thành bể mà không cần chạm tay (dùng cho Tự do & Ngửa).' },
@@ -937,9 +937,9 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Đổi sân & nghỉ ngắn', desc: 'Hai tay vợt đổi bên sân sau các game tổng lẻ (1, 3, 5, 7...) trong mỗi set để cân bằng nắng và gió.' },
     ],
     fouls: [
-      { name: 'Lỗi giao bóng kép (Double Fault)', severity: 'warn', desc: 'Cả 2 lượt giao bóng đều rúc lưới hoặc ra ngoài ô chéo -> đối thủ lập tức có điểm.' },
-      { name: 'Foot Fault (Lỗi dẫm vạch giao bóng)', severity: 'muted', desc: 'Chân chạm hoặc bước qua vạch cuối sân trước khi vợt tiếp xúc bóng -> tính 1 lỗi giao bóng.' },
-      { name: 'Chạm lưới / Đánh bóng chưa qua lưới', severity: 'warn', desc: 'Người hoặc vợt chạm vào lưới khi bóng còn sống -> mất điểm pha đó.' },
+      { name: 'Lỗi giao bóng kép (Double Fault)', severity: 'warn', desc: 'Cả 2 lượt giao bóng đều rúc lưới hoặc ra ngoài ô chéo → đối thủ lập tức có điểm.' },
+      { name: 'Foot Fault (Lỗi dẫm vạch giao bóng)', severity: 'muted', desc: 'Chân chạm hoặc bước qua vạch cuối sân trước khi vợt tiếp xúc bóng → tính 1 lỗi giao bóng.' },
+      { name: 'Chạm lưới / Đánh bóng chưa qua lưới', severity: 'warn', desc: 'Người hoặc vợt chạm vào lưới khi bóng còn sống → mất điểm pha đó.' },
     ],
     glossary: [
       { term: 'Deuce (Hòa 40–40)', def: 'Trạng thái cần thắng liên tiếp 2 điểm (Lợi điểm Advantage + điểm quyết định) để thắng game.' },
@@ -972,7 +972,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     icon: '🏹',
     category: 'individual',
     catLabel: 'Cá nhân & Kỹ thuật',
-    federation: 'World Archery',
+    federation: 'WA (Liên đoàn Bắn cung Thế giới)',
     summary: 'Cung thủ giương cung bắn mũi tên vào bia 10 vòng đồng tâm ở cự ly 70 m; càng gần tâm vàng (10 điểm) điểm càng cao.',
     facts: {
       players: 'Cá nhân / Đồng đội 3 người',
@@ -1051,8 +1051,8 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Thứ tự đánh bóng', desc: 'Ở mỗi lỗ mới, người có điểm tốt nhất lỗ trước phát bóng đầu tiên (Honour). Trên sân, người có bóng xa cờ nhất đánh trước.' },
     ],
     fouls: [
-      { name: 'Out of Bounds (Cọc trắng) / Mất bóng', severity: 'danger', desc: 'Bóng bay ngoài biên hoặc tìm quá 3 phút không thấy -> phạt +1 gậy và quay về vị trí cũ đánh lại (Stroke & Distance).' },
-      { name: 'Vùng phạt nước (Cọc đỏ / vàng)', severity: 'warn', desc: 'Bóng rơi ao hồ -> phạt +1 gậy để thả bóng (Drop) bên ngoài theo điểm bóng cắt biên vùng phạt.' },
+      { name: 'Out of Bounds (Cọc trắng) / Mất bóng', severity: 'danger', desc: 'Bóng bay ngoài biên hoặc tìm quá 3 phút không thấy → phạt +1 gậy và quay về vị trí cũ đánh lại (Stroke & Distance).' },
+      { name: 'Vùng phạt nước (Cọc đỏ / vàng)', severity: 'warn', desc: 'Bóng rơi ao hồ → phạt +1 gậy để thả bóng (Drop) bên ngoài theo điểm bóng cắt biên vùng phạt.' },
       { name: 'Chạm cát trong Bunker / Đánh nhầm bóng', severity: 'warn', desc: 'Bị cộng phạt +2 gậy ở thể thức Đấu gậy (Stroke Play) hoặc xử thua lỗ đó ở Đấu lỗ (Match Play).' },
     ],
     glossary: [
@@ -1108,7 +1108,7 @@ export const SPORT_RULES: readonly SportRule[] = [
     ],
     fouls: [
       { name: 'Làm rơi xà khỏi giá đỡ (X)', severity: 'danger', desc: 'Bất kỳ phần nào của cơ thể chạm làm thanh xà rơi xuống (chạm rung nhưng không rơi vẫn tính qua!).' },
-      { name: 'Giậm nhảy bằng 2 chân', severity: 'danger', desc: 'Vi phạm nguyên tắc cơ bản của môn nhảy cao -> tính 1 lần hỏng.' },
+      { name: 'Giậm nhảy bằng 2 chân', severity: 'danger', desc: 'Vi phạm nguyên tắc cơ bản của môn nhảy cao → tính 1 lần hỏng.' },
       { name: 'Chạm mặt đất/đệm bên kia xà hoặc quá giờ', severity: 'warn', desc: 'Chạy đà chạm đệm bên kia mặt phẳng cột xà mà không nhảy qua, hoặc quá thời gian chuẩn bị (1 phút).' },
     ],
     glossary: [
@@ -1164,8 +1164,8 @@ export const SPORT_RULES: readonly SportRule[] = [
       { title: 'Hạ cánh 1 chân mượt mà', desc: 'Cú nhảy đẹp đòi hỏi quay đủ vòng trên không và đáp xuống băng vững vàng bằng cạnh ngoài của 1 chân.' },
     ],
     fouls: [
-      { name: 'Ngã trên băng (Fall)', severity: 'danger', desc: 'Mất thăng bằng chống tay/ngã -> trừ trực tiếp -1,0 điểm mỗi lần ngã (ngã lần 3–4 trừ nặng hơn).' },
-      { name: 'Thiếu vòng quay (< / <<)', severity: 'warn', desc: 'Đáp băng khi còn thiếu từ 1/4 vòng trở lên -> giảm mạnh giá trị cơ bản và nhận điểm GOE âm.' },
+      { name: 'Ngã trên băng (Fall)', severity: 'danger', desc: 'Mất thăng bằng chống tay/ngã → trừ trực tiếp -1,0 điểm mỗi lần ngã (ngã lần 3–4 trừ nặng hơn).' },
+      { name: 'Thiếu vòng quay (< / <<)', severity: 'warn', desc: 'Đáp băng khi còn thiếu từ 1/4 vòng trở lên → giảm mạnh giá trị cơ bản và nhận điểm GOE âm.' },
       { name: 'Vi phạm thời lượng / Rơi phụ kiện', severity: 'muted', desc: 'Quá hoặc thiếu thời gian (-1,0đ mỗi 5 giây); rơi vật trang trí trang phục xuống băng (-1,0đ).' },
     ],
     glossary: [

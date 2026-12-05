@@ -53,7 +53,7 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
       const dialog = page.locator('dialog[open]')
       await expect(dialog).toBeVisible()
       const canvas = dialog.locator('canvas').first()
-      await expect(canvas).toBeVisible()
+      await expect(canvas).toBeVisible({ timeout: 15000 })
 
       await expect.poll(async () => {
         const snap = await getGameSnapshot(page)

@@ -126,12 +126,33 @@ def test_corrections_api_endpoints(tmp_path: Path) -> None:
             assert len(items) == 1
             assert items[0]["id"] == corr_id
 
-            # 3. Undo correction
+            # 3. Saved JPEG file exists before undo and is deleted on undo
+            saved_img = tmp_path / "data" / "corrections" / "testsha1xyz.jpg"
+            assert saved_img.exists()
+
             undo_resp = client.post("/api/corrections/undo", json={"correction_id": corr_id})
             assert undo_resp.status_code == 200
             undo_data = undo_resp.json()
             assert undo_data["undone"] is True
             assert undo_data["restored_label"] == "boxing"
+            assert not saved_img.exists()
 
             # 4. List should now be empty
             assert len(client.get("/api/corrections").json()) == 0
+
+            # 5. Path traversal in image_sha1 must be rejected cleanly without misleading file-field error
+            bad_sha1_resp = client.post(
+                "/api/corrections",
+                json={**payload, "image_sha1": "../../pwned"},
+            )
+            assert bad_sha1_resp.status_code == 400
+            assert "trường file" not in bad_sha1_resp.json()["error"]["message"]
+            assert not (tmp_path / "pwned.jpg").exists()
+
+            # 6. Malformed base64 payload must be rejected with 400
+            bad_b64_resp = client.post(
+                "/api/corrections",
+                json={**payload, "image_sha1": "validsha123", "image_base64": "!!!not-valid-base64!!!"},
+            )
+            assert bad_b64_resp.status_code == 400
+            assert not (tmp_path / "data" / "corrections" / "validsha123.jpg").exists()

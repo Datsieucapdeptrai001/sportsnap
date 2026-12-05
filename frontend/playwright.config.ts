@@ -30,6 +30,7 @@ export default defineConfig({
           args: [
             '--use-fake-device-for-media-stream',
             '--use-fake-ui-for-media-stream',
+            '--disable-background-timer-throttling',
           ],
         },
       },
@@ -43,6 +44,7 @@ export default defineConfig({
         launchOptions: {
           args: [
             '--use-fake-device-for-media-stream',
+            '--disable-background-timer-throttling',
           ],
         },
       },

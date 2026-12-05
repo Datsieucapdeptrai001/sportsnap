@@ -13,6 +13,8 @@ from app.schemas import ClassConfidence, FramePrediction, Prediction, ScanResult
 
 SUPPORTED_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
 SUPPORTED_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+RESNET18_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+RESNET18_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
 class Classifier(Protocol):
@@ -54,6 +56,8 @@ def preprocess_image(data: bytes, preprocess: str = "mobilenet_v2") -> NDArray[n
         from tensorflow.keras.applications.resnet50 import preprocess_input
 
         processed = preprocess_input(pixels)
+    elif preprocess == "resnet18":
+        processed = (pixels / np.float32(255.0) - RESNET18_IMAGENET_MEAN) / RESNET18_IMAGENET_STD
     elif preprocess == "none":
         processed = pixels
     else:

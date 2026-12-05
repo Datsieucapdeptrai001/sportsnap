@@ -1,4 +1,5 @@
-from io import BytesIO
+import csv
+from io import BytesIO, StringIO
 from unittest.mock import Mock
 from zipfile import ZipFile
 
@@ -185,5 +186,102 @@ def test_cached_images_deleted_with_job(bulk_client: TestClient, image_bytes: by
 
 
 def test_missing_job_endpoints(bulk_client: TestClient) -> None:
-    for suffix in ("results", "thumb/0", "image/0"):
+    for suffix in ("results", "thumb/0", "image/0", "csv"):
         assert_error(bulk_client.get(f"/api/bulk/unknown/{suffix}"), 404, "job_not_found")
+    assert_error(bulk_client.patch("/api/bulk/unknown/items/0", json={"label": "class_a"}), 404, "job_not_found")
+
+
+def test_manual_label_override_and_reset_updates_counts_zip_and_csv(
+    hundred_results: tuple[TestClient, str],
+) -> None:
+    client, job_id = hundred_results
+    # Index 10 is uncertain football (0.55) initially in chua_chac_chan/
+    patch_res = client.patch(f"/api/bulk/{job_id}/items/10", json={"label": "golf"})
+    assert patch_res.status_code == 200, patch_res.text
+    payload = patch_res.json()
+    assert payload["item"]["label"] == "golf"
+    assert payload["item"]["original_label"] == "football"
+    assert payload["item"]["manual_override"] is True
+    assert payload["item"]["is_uncertain"] is False
+    assert payload["item"]["folder"] == "golf"
+    assert payload["summary"]["uncertain"] == 1
+    assert payload["summary"]["counts"] == {"football": 74, "polo": 25, "golf": 1}
+    assert payload["representatives"]["golf"] == 10
+
+    # Standalone CSV export has UTF-8 BOM and updated label/folder
+    csv_res = client.get(f"/api/bulk/{job_id}/csv")
+    assert csv_res.status_code == 200
+    assert csv_res.content.startswith(b"\xef\xbb\xbf")
+    rows = list(csv.DictReader(StringIO(csv_res.content.decode("utf-8-sig"))))
+    assert rows[10]["predicted"] == "golf"
+    assert rows[10]["folder"] == "golf"
+
+    # Downloaded ZIP moves photo-089.png (index 10) into golf/
+    with ZipFile(BytesIO(client.get(f"/api/bulk/{job_id}/download").content)) as archive:
+        names = set(archive.namelist())
+        assert "golf/photo-089.png" in names
+        assert "chua_chac_chan/photo-089.png" not in names
+
+    # Overriding a low-confidence football image into polo (which already has natural polo images)
+    # must NOT displace polo's natural AI representative thumbnail.
+    polo_before = payload["representatives"]["polo"]
+    polo_override = client.patch(f"/api/bulk/{job_id}/items/10", json={"label": "polo"})
+    assert polo_override.status_code == 200
+    assert polo_override.json()["representatives"]["polo"] == polo_before
+
+    # Reset back to original AI prediction
+    reset_res = client.patch(f"/api/bulk/{job_id}/items/10", json={"reset": True})
+    assert reset_res.status_code == 200
+    restored = reset_res.json()
+    assert restored["item"]["label"] == "football"
+    assert restored["item"]["is_uncertain"] is True
+    assert restored["item"]["manual_override"] is False
+    assert restored["summary"]["uncertain"] == 2
+    assert "golf" not in restored["summary"]["counts"]
+
+    # Reject unknown sport label with Vietnamese error
+    assert_error(client.patch(f"/api/bulk/{job_id}/items/10", json={"label": "unknown_sport"}), 400, "bad_request")
+
+
+def test_exclude_and_restore_item_updates_results_zip_and_csv(
+    bulk_client: TestClient, image_bytes: bytes,
+) -> None:
+    job_id = upload(
+        bulk_client,
+        [
+            ("Ảnh_Bóng_Đá_01.png", image_bytes, "image/png"),
+            ("Bơi_Lội_02.png", image_bytes, "image/png"),
+            ("broken.png", b"broken", "image/png"),
+        ],
+    )
+    wait_done(bulk_client, job_id)
+    assert_error(bulk_client.patch(f"/api/bulk/{job_id}/items/2", json={"label": "class_a"}), 400, "bad_request")
+
+    # Diacritic-insensitive filename search (matches both underscores and spaces)
+    for query_text in ("anh_bong_da", "anh bong da"):
+        search_res = bulk_client.get(f"/api/bulk/{job_id}/results", params={"q": query_text}).json()
+        assert search_res["total"] == 1
+        assert search_res["items"][0]["filename"] == "Ảnh_Bóng_Đá_01.png"
+
+    # Exclude index 0 and corrupt index 2
+    ex_res = bulk_client.patch(f"/api/bulk/{job_id}/items/0", json={"excluded": True}).json()
+    assert ex_res["excluded_count"] == 1
+    assert ex_res["summary"]["counts"] == {"class_a": 1}
+    bulk_client.patch(f"/api/bulk/{job_id}/items/2", json={"excluded": True})
+
+    active_rows = bulk_client.get(f"/api/bulk/{job_id}/results").json()
+    assert active_rows["total"] == 1
+    assert active_rows["excluded_count"] == 2
+    excluded_rows = bulk_client.get(f"/api/bulk/{job_id}/results", params={"excluded": "true"}).json()
+    assert excluded_rows["total"] == 2
+
+    with ZipFile(BytesIO(bulk_client.get(f"/api/bulk/{job_id}/download").content)) as archive:
+        assert set(archive.namelist()) == {"class_a/Bơi_Lội_02.png", "report.csv"}
+        csv_rows = list(csv.DictReader(StringIO(archive.read("report.csv").decode("utf-8-sig"))))
+        assert [r["filename"] for r in csv_rows] == ["Bơi_Lội_02.png"]
+
+    # Standalone CSV remains available even after temp image files are deleted
+    bulk_client.delete(f"/api/bulk/{job_id}")
+    after_del_csv = bulk_client.get(f"/api/bulk/{job_id}/csv")
+    assert after_del_csv.status_code == 200
+    assert "Bơi_Lội_02.png" in after_del_csv.content.decode("utf-8-sig")

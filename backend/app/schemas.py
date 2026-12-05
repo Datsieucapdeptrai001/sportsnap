@@ -3,11 +3,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 
+PreprocessMode = Literal["mobilenet_v2", "resnet50", "resnet18", "none"]
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     model_loaded: bool
     num_classes: int = Field(ge=0)
-    preprocess: Literal["mobilenet_v2", "resnet50", "none"]
+    preprocess: PreprocessMode
     reason: Literal["model_missing", "model_load_failed"] | None = None
 
 
@@ -15,7 +18,7 @@ class ModelInfo(BaseModel):
     id: str
     name: str
     description: str
-    preprocess: Literal["mobilenet_v2", "resnet50", "none"]
+    preprocess: PreprocessMode
     num_classes: int = Field(ge=0)
     size_mb: float = Field(ge=0)
     active: bool
@@ -50,7 +53,7 @@ class Prediction(ClassConfidence):
 class ModelComparisonItem(BaseModel):
     id: str
     name: str
-    preprocess: Literal["mobilenet_v2", "resnet50", "none"]
+    preprocess: PreprocessMode
     prediction: Prediction
 
 
@@ -111,6 +114,42 @@ class AblationExperiment(BaseModel):
     delta: float | None
 
 
+class ColorAblationConditionMetric(BaseModel):
+    accuracy: float = Field(ge=0, le=1)
+    macro_f1: float = Field(ge=0, le=1)
+    correct: int = Field(ge=0)
+    total: int = Field(gt=0)
+
+
+class ColorAblationModelMetric(BaseModel):
+    name: str
+    checkpoint: str
+    rgb_orig: ColorAblationConditionMetric
+    grayscale: ColorAblationConditionMetric
+    rb_swap: ColorAblationConditionMetric
+    grayscale_drop_pp: float
+    rb_swap_drop_pp: float
+
+
+class ColorAblationClassRow(BaseModel):
+    class_name: str
+    rgb_orig: float = Field(ge=0, le=1)
+    grayscale: float = Field(ge=0, le=1)
+    rb_swap: float = Field(ge=0, le=1)
+    grayscale_drop_pp: float
+    rb_swap_drop_pp: float
+
+
+class ColorAblationSummary(BaseModel):
+    n_test: int = Field(gt=0)
+    num_classes: int = Field(gt=0)
+    split: str
+    conditions: list[str] = Field(default_factory=list)
+    models: list[ColorAblationModelMetric] = Field(default_factory=list)
+    per_class_mobilenet_v2: list[ColorAblationClassRow] = Field(default_factory=list)
+    chart_image: str | None = None
+
+
 class InsightsResponse(BaseModel):
     models: list[ExperimentModel]
     confusion_matrix_image: str | None
@@ -118,6 +157,8 @@ class InsightsResponse(BaseModel):
     ablation: list[AblationExperiment] | None = None
     selected_model: str
     splits: list[SplitExperiment]
+    model_splits: dict[str, SplitExperiment] | None = None
+    color_ablation: ColorAblationSummary | None = None
     sources: dict[str, str]
     notes: list[str]
 
@@ -138,6 +179,9 @@ class BulkItem(BaseModel):
     top3: list[ClassConfidence] = Field(default_factory=list)
     folder: str = "loi"
     error: str | None = None
+    original_label: str | None = None
+    manual_override: bool = False
+    excluded: bool = False
 
 
 class BulkStatus(BaseModel):
@@ -157,17 +201,25 @@ BulkSort = Literal["confidence_asc", "confidence_desc", "filename"]
 
 class BulkResultsQuery(BaseModel):
     label: str = ""
+    q: str = ""
     uncertain: bool = False
+    excluded: bool = False
     sort: BulkSort = "confidence_desc"
     offset: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1, le=100)
 
-    @field_validator("uncertain", "sort", "offset", "limit", mode="before")
+    @field_validator("uncertain", "excluded", "sort", "offset", "limit", mode="before")
     @classmethod
     def empty_query_defaults(cls, value: object, info: ValidationInfo) -> object:
         if value != "":
             return value
-        return {"uncertain": False, "sort": "confidence_desc", "offset": 0, "limit": None}[info.field_name]
+        return {
+            "uncertain": False,
+            "excluded": False,
+            "sort": "confidence_desc",
+            "offset": 0,
+            "limit": None,
+        }[info.field_name]
 
 
 class BulkResultItem(BulkItem):
@@ -188,6 +240,22 @@ class BulkResults(BaseModel):
     offset: int = Field(ge=0)
     limit: int = Field(ge=1, le=100)
     summary: BulkSummary
+    representatives: dict[str, int] = Field(default_factory=dict)
+    excluded_count: int = Field(default=0, ge=0)
+    classes: list[str] = Field(default_factory=list)
+
+
+class BulkItemPatchRequest(BaseModel):
+    label: str | None = None
+    excluded: bool | None = None
+    reset: bool = False
+
+
+class BulkItemPatchResponse(BaseModel):
+    item: BulkResultItem
+    summary: BulkSummary
+    representatives: dict[str, int] = Field(default_factory=dict)
+    excluded_count: int = Field(default=0, ge=0)
 
 
 class ErrorDetail(BaseModel):
@@ -201,8 +269,8 @@ class ErrorResponse(BaseModel):
 
 class CreateCorrectionRequest(BaseModel):
     batch_id: str | None = None
-    image_sha1: str = Field(min_length=1)
-    image_base64: str | None = None
+    image_sha1: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")
+    image_base64: str | None = Field(default=None, max_length=16_500_000)
     previous_label: str = Field(min_length=1)
     predicted_label: str = Field(min_length=1)
     corrected_label: str = Field(min_length=1)
@@ -250,6 +318,8 @@ class ExtendedMainModel(BaseModel):
 
 
 class KFoldSummary(BaseModel):
+    model: str | None = None
+    split: str | None = None
     n_total: int = Field(gt=0)
     folds: list[float]
     mean: float = Field(ge=0, le=1)
@@ -257,13 +327,31 @@ class KFoldSummary(BaseModel):
     oof_macro_f1: float = Field(ge=0, le=1)
 
 
+class CalibrationMetric(BaseModel):
+    model: str
+    temperature: float = Field(gt=0)
+    threshold: float = Field(ge=0, le=1)
+    ece_test_before: float = Field(ge=0)
+    ece_test_after: float = Field(ge=0)
+    accepted_rate: float | None = Field(default=None, ge=0, le=1)
+    accepted_accuracy: float | None = Field(default=None, ge=0, le=1)
+
+
+class CnnV2Metric(BaseModel):
+    test_acc: float = Field(ge=0, le=1)
+    val_acc: float = Field(ge=0, le=1)
+    epochs: int = Field(gt=0)
+
+
 class MultiSeedMetric(BaseModel):
     model: str
     acc_mean: float = Field(ge=0, le=1)
     acc_std: float = Field(ge=0)
     f1_mean: float = Field(ge=0, le=1)
-    f1_std: float = Field(ge=0)
-    runs: list[list[float]]
+    f1_std: float | None = Field(default=None, ge=0)
+    n_seeds: int | None = Field(default=None, ge=1)
+    ci95: str | None = None
+    runs: list[list[float]] = Field(default_factory=list)
 
 
 class ExtendedTestMetric(BaseModel):
@@ -308,44 +396,11 @@ class AblationClassRow(BaseModel):
     gradcam_in_person: float = Field(ge=0, le=1)
 
 
-class ColorAblationConditionMetric(BaseModel):
-    accuracy: float = Field(ge=0, le=1)
-    macro_f1: float = Field(ge=0, le=1)
-    correct: int = Field(ge=0)
-    total: int = Field(gt=0)
-
-
-class ColorAblationModelMetric(BaseModel):
-    name: str
-    checkpoint: str
-    rgb_orig: ColorAblationConditionMetric
-    grayscale: ColorAblationConditionMetric
-    rb_swap: ColorAblationConditionMetric
-    grayscale_drop_pp: float
-    rb_swap_drop_pp: float
-
-
-class ColorAblationClassRow(BaseModel):
-    class_name: str
-    rgb_orig: float = Field(ge=0, le=1)
-    grayscale: float = Field(ge=0, le=1)
-    rb_swap: float = Field(ge=0, le=1)
-    grayscale_drop_pp: float
-    rb_swap_drop_pp: float
-
-
-class ColorAblationSummary(BaseModel):
-    n_test: int = Field(gt=0)
-    num_classes: int = Field(gt=0)
-    split: str
-    conditions: list[str] = Field(default_factory=list)
-    models: list[ColorAblationModelMetric] = Field(default_factory=list)
-    per_class_mobilenet_v2: list[ColorAblationClassRow] = Field(default_factory=list)
-    chart_image: str | None = None
-
-
 class ExtendedInsightsResponse(BaseModel):
     dataset: str
+    run_id: str | None = None
+    test_lock_hash: str | None = None
+    max_sim_to_train: float | None = Field(default=None, ge=0, le=1)
     class_names: list[str]
     models: list[ExtendedMainModel]
     ensemble_test_acc: float | None = Field(default=None, ge=0, le=1)
@@ -358,3 +413,5 @@ class ExtendedInsightsResponse(BaseModel):
     ablation_per_class: list[AblationClassRow] = Field(default_factory=list)
     gradcam_comparison_image: str | None = None
     color_ablation: ColorAblationSummary | None = None
+    calibration: CalibrationMetric | None = None
+    cnn_scratch_v2: CnnV2Metric | None = None

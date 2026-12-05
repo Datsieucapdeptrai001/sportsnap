@@ -19,7 +19,11 @@ function releaseStream(stream: MediaStream | null, video: HTMLVideoElement | nul
  * - Always stops the tracks it opened (also when `play()` rejects or the component
  *   unmounts while the permission prompt is still pending).
  */
-export function useCameraBackground(videoRef: RefObject<HTMLVideoElement | null>) {
+export function useCameraBackground(
+  videoRef: RefObject<HTMLVideoElement | null>,
+  options?: { autoStart?: boolean },
+) {
+  const autoStart = options?.autoStart ?? false
   const [active, setActive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment')
@@ -102,16 +106,17 @@ export function useCameraBackground(videoRef: RefObject<HTMLVideoElement | null>
 
   useEffect(() => {
     aliveRef.current = true
-    // Wait for the previous camera owner (e.g. camera-scanner) to finish releasing its tracks
-    const timer = window.setTimeout(() => { void start() }, CAMERA_AR_RELEASE_MS)
+    const timer = autoStart
+      ? window.setTimeout(() => { void start() }, CAMERA_AR_RELEASE_MS)
+      : undefined
     const video = videoRef.current
     return () => {
-      window.clearTimeout(timer)
+      if (timer !== undefined) window.clearTimeout(timer)
       aliveRef.current = false
       releaseStream(streamRef.current, video)
       streamRef.current = null
     }
-  }, [start, videoRef])
+  }, [autoStart, start, videoRef])
 
   return {
     active,

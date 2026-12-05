@@ -391,13 +391,13 @@ function renderDiagramContent(type: SportDiagramType) {
       return (
         <>
           <rect x="28" y="22" width="304" height="150" rx="44" fill={MUTED_FILL} stroke={LINE} strokeWidth="2" />
-          <path d="M72 130 C115 48 165 148 215 62 C245 110 278 135 292 80" stroke={LINE} strokeWidth="2" strokeDasharray="5 4" />
-          <circle cx="115" cy="78" r="10" stroke={LINE} strokeWidth="1.6" />
-          <circle cx="215" cy="66" r="10" stroke={LINE} strokeWidth="1.6" />
-          <circle cx="268" cy="116" r="14" stroke={LINE} strokeWidth="1.6" strokeDasharray="2 2" />
-          <text x="115" y="102" textAnchor="middle" fill={LINE} fontSize="9" fontWeight="700">Nhảy xoay</text>
-          <text x="215" y="90" textAnchor="middle" fill={LINE} fontSize="9" fontWeight="700">Tổ hợp nhảy</text>
-          <text x="268" y="144" textAnchor="middle" fill={LINE} fontSize="9" fontWeight="700">Spin</text>
+          <path d="M72 134 C112 62 165 148 215 74 C245 112 278 134 292 84" stroke={LINE} strokeWidth="2" strokeDasharray="5 4" />
+          <circle cx="115" cy="84" r="9" stroke={LINE} strokeWidth="1.6" />
+          <circle cx="215" cy="76" r="9" stroke={LINE} strokeWidth="1.6" />
+          <circle cx="268" cy="116" r="13" stroke={LINE} strokeWidth="1.6" strokeDasharray="2 2" />
+          <text x="115" y="54" textAnchor="middle" fill={LINE} fontSize="9.5" fontWeight="700">Nhảy xoay</text>
+          <text x="215" y="48" textAnchor="middle" fill={LINE} fontSize="9.5" fontWeight="700">Tổ hợp nhảy</text>
+          <text x="268" y="148" textAnchor="middle" fill={LINE} fontSize="9.5" fontWeight="700">Spin</text>
           <text x="180" y="194" textAnchor="middle" fill={LABEL_TEXT} fontSize="10">
             Sân băng 60 × 30 m · Chấm điểm TES + PCS (Hệ thống IJS)
           </text>
@@ -409,16 +409,17 @@ function renderDiagramContent(type: SportDiagramType) {
         <>
           <line x1="40" y1="166" x2="320" y2="166" stroke={LINE} strokeWidth="2.5" />
           <rect x="70" y="156" width="220" height="10" rx="3" fill={MUTED_FILL} stroke={LINE} strokeWidth="1.2" />
-          <line x1="120" y1="156" x2="120" y2="42" stroke={LINE} strokeWidth="4" />
-          <line x1="230" y1="156" x2="230" y2="86" stroke={LINE} strokeWidth="4" />
-          <circle cx="120" cy="42" r="6" fill={LINE} />
-          <circle cx="230" cy="86" r="6" fill={LINE} />
-          <line x1="120" y1="42" x2="72" y2="156" stroke={LINE} strokeWidth="1.2" strokeDasharray="4 3" />
-          <line x1="230" y1="86" x2="282" y2="156" stroke={LINE} strokeWidth="1.2" strokeDasharray="4 3" />
-          <path d="M126 42 Q175 18 224 82" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4 3" />
-          <text x="120" y="28" textAnchor="middle" fill={LINE} fontSize="10" fontWeight="700">Xà cao ~2,50 m</text>
-          <text x="242" y="76" fill={LINE} fontSize="10" fontWeight="700">Xà thấp ~1,70 m</text>
-          <text x="175" y="138" textAnchor="middle" fill={LABEL_TEXT} fontSize="9.5">Khoảng cách 1,30–1,80 m</text>
+          <line x1="114" y1="156" x2="114" y2="44" stroke={LINE} strokeWidth="4" />
+          <line x1="236" y1="156" x2="236" y2="88" stroke={LINE} strokeWidth="4" />
+          <circle cx="114" cy="44" r="6" fill={LINE} />
+          <circle cx="236" cy="88" r="6" fill={LINE} />
+          <line x1="114" y1="44" x2="66" y2="156" stroke={LINE} strokeWidth="1.2" strokeDasharray="4 3" />
+          <line x1="236" y1="88" x2="288" y2="156" stroke={LINE} strokeWidth="1.2" strokeDasharray="4 3" />
+          <path d="M120 44 Q175 18 230 84" stroke="#f59e0b" strokeWidth="2" strokeDasharray="4 3" />
+          <line x1="122" y1="124" x2="228" y2="124" stroke={LABEL_TEXT} strokeWidth="1" strokeDasharray="2 2" />
+          <text x="114" y="28" textAnchor="middle" fill={LINE} fontSize="10" fontWeight="700">Xà cao ~2,50 m</text>
+          <text x="248" y="74" fill={LINE} fontSize="10" fontWeight="700">Xà thấp ~1,70 m</text>
+          <text x="175" y="140" textAnchor="middle" fill={LABEL_TEXT} fontSize="9.5">1,30–1,80 m</text>
           <text x="180" y="194" textAnchor="middle" fill={LABEL_TEXT} fontSize="10">
             Mặt cắt ngang khung xà lệch · Quỹ đạo chuyển xà &amp; buông tay
           </text>

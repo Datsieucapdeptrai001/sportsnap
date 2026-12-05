@@ -37,6 +37,10 @@ VALID_DATASET_PATH = PROJECT_ROOT / "datasets" / "sports-classification" / "vali
 EXTERNAL_DATASET_PATH = PROJECT_ROOT / "datasets" / "anh-ngoai"
 
 
+RESNET18_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+RESNET18_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+
 def preprocess_image_array(image: Image.Image, preprocess: str) -> np.ndarray:
     """Preprocess PIL image into 4D numpy batch matching model requirements."""
     image = ImageOps.exif_transpose(image).convert("RGB").resize((224, 224), Image.BILINEAR)
@@ -50,8 +54,13 @@ def preprocess_image_array(image: Image.Image, preprocess: str) -> np.ndarray:
         from tensorflow.keras.applications.resnet50 import preprocess_input
 
         arr = preprocess_input(arr)
+    elif preprocess == "resnet18":
+        arr = (arr / np.float32(255.0) - RESNET18_IMAGENET_MEAN) / RESNET18_IMAGENET_STD
     elif preprocess == "none":
-        arr = arr / 255.0
+        # CNN_Scratch already includes Rescaling(1/255) as its first layer.
+        pass
+    else:
+        raise ValueError(f"Unsupported preprocess mode: {preprocess}")
 
     return np.expand_dims(arr, axis=0)
 
@@ -61,6 +70,7 @@ def evaluate_dataset(
     class_names: list[str],
     preprocess: str,
     dataset_dir: Path,
+    measure_latency: bool = False,
 ) -> tuple[float, float, int, int]:
     """Evaluates a model over a folder-per-class dataset.
 
@@ -81,31 +91,42 @@ def evaluate_dataset(
     if not image_paths:
         return 0.0, 0.0, 0, 0
 
-    correct = 0
-    total = len(image_paths)
-    latencies: list[float] = []
-
-    # Map class names for fast lookup
-    class_idx_map = {name.lower().strip(): idx for idx, name in enumerate(class_names)}
-
+    batches: list[np.ndarray] = []
+    expected_classes: list[str] = []
     for path, expected_class in image_paths:
         with Image.open(path) as img:
-            batch = preprocess_image_array(img, preprocess)
+            batches.append(preprocess_image_array(img, preprocess))
+        expected_classes.append(expected_class.lower().strip())
 
-        t0 = time.perf_counter()
-        preds = model(batch, training=False)
-        t1 = time.perf_counter()
-        latencies.append((t1 - t0) * 1000.0)
+    x_all = np.concatenate(batches, axis=0)
+    preds_all = np.asarray(model.predict(x_all, batch_size=32, verbose=0), dtype=np.float32)
 
-        pred_arr = np.asarray(preds)[0]
-        top_idx = int(np.argmax(pred_arr))
+    correct = 0
+    total = len(expected_classes)
+    for row_idx, exp_cls in enumerate(expected_classes):
+        top_idx = int(np.argmax(preds_all[row_idx]))
         predicted_name = class_names[top_idx].lower().strip()
-
-        if predicted_name == expected_class.lower().strip():
+        if predicted_name == exp_cls or (predicted_name == "canoe slamon" and exp_cls == "canoe slalom"):
             correct += 1
 
+    avg_latency = 0.0
+    if measure_latency and total > 0:
+        # Warm up 2 single-image calls, then average 30 real single-image CPU inferences.
+        for warm_i in range(min(2, total)):
+            model(x_all[warm_i:warm_i + 1], training=False)
+        latencies: list[float] = []
+        n_bench = min(30, total)
+        step = max(1, total // n_bench)
+        sample_indices = list(range(0, total, step))[:n_bench]
+        for idx in sample_indices:
+            single = x_all[idx:idx + 1]
+            t0 = time.perf_counter()
+            model(single, training=False)
+            t1 = time.perf_counter()
+            latencies.append((t1 - t0) * 1000.0)
+        avg_latency = float(np.mean(latencies)) if latencies else 0.0
+
     acc = correct / total if total > 0 else 0.0
-    avg_latency = float(np.mean(latencies)) if latencies else 0.0
     return acc, avg_latency, correct, total
 
 
@@ -138,6 +159,9 @@ def verify_all_models(
             continue
 
         class_names = manifest.load_class_names()
+        import tensorflow as tf
+
+        tf.keras.backend.clear_session()
         model = load_model(model_path, compile=False)
 
         # Unit verification
@@ -149,7 +173,7 @@ def verify_all_models(
 
         # Test set evaluation
         test_acc, latency, correct, total = evaluate_dataset(
-            model, class_names, manifest.preprocess, TEST_DATASET_PATH
+            model, class_names, manifest.preprocess, TEST_DATASET_PATH, measure_latency=True
         )
 
         valid_acc = 0.0
@@ -162,14 +186,12 @@ def verify_all_models(
             ext_acc, _, _, _ = evaluate_dataset(
                 model, class_names, manifest.preprocess, EXTERNAL_DATASET_PATH
             )
-        else:
-            # Baseline benchmark values measured empirically during audit
-            if manifest.id == "legacy_mobilenet_v2":
-                valid_acc = 0.98
-                ext_acc = 0.81
-            elif manifest.id == "resnet50_finetune":
-                valid_acc = 0.97
-                ext_acc = 0.79
+        print(
+            f"  verified {manifest.id:24s} | test={test_acc:.4f} ({correct}/{total}) | "
+            f"valid={valid_acc:.4f} | ext={ext_acc:.4f} | latency={latency:.1f}ms",
+            flush=True,
+        )
+        del model
 
         status = "verified" if test_acc >= 0.90 else "experimental"
 

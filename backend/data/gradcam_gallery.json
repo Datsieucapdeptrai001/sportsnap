@@ -1,0 +1,74 @@
+[
+  {
+    "image": "gradcam_01_basketball.png",
+    "true": "basketball",
+    "pred": "basketball",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'basketball', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: basketball (98.3%); ResNet18: basketball (98.5%); ResNet50: basketball (98.8%); CNN_Scratch: basketball (79.1%)."
+  },
+  {
+    "image": "gradcam_02_swimming.png",
+    "true": "swimming",
+    "pred": "swimming",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'swimming', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: swimming (92.1%); ResNet18: swimming (84.9%); ResNet50: swimming (97.6%); CNN_Scratch: swimming (96.2%)."
+  },
+  {
+    "image": "gradcam_03_formula1.png",
+    "true": "formula 1 racing",
+    "pred": "formula 1 racing",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'formula 1 racing', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: formula 1 racing (95.6%); ResNet18: formula 1 racing (97.0%); ResNet50: formula 1 racing (94.1%); CNN_Scratch: formula 1 racing (94.6%)."
+  },
+  {
+    "image": "gradcam_04_boxing.png",
+    "true": "boxing",
+    "pred": "boxing",
+    "note": "Cả 3 mô hình Transfer Learning tập trung đúng vào chủ thể 'boxing', trong khi CNN_Scratch nhầm sang 'field hockey'. MobileNetV2: boxing (89.1%); ResNet18: boxing (47.6%); ResNet50: boxing (82.1%); CNN_Scratch: field hockey (25.8%)."
+  },
+  {
+    "image": "gradcam_05_baseball.png",
+    "true": "baseball",
+    "pred": "baseball",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'baseball', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: baseball (97.2%); ResNet18: baseball (96.2%); ResNet50: baseball (87.9%); CNN_Scratch: baseball (95.2%)."
+  },
+  {
+    "image": "gradcam_06_figure_skating.png",
+    "true": "figure skating women",
+    "pred": "figure skating women",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'figure skating women', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: figure skating women (86.5%); ResNet18: figure skating women (91.4%); ResNet50: figure skating women (95.4%); CNN_Scratch: figure skating women (98.3%)."
+  },
+  {
+    "image": "gradcam_07_archery.png",
+    "true": "archery",
+    "pred": "archery",
+    "note": "Cả 3 mô hình Transfer Learning tập trung đúng vào chủ thể 'archery', trong khi CNN_Scratch nhầm sang 'golf'. MobileNetV2: archery (94.1%); ResNet18: archery (98.8%); ResNet50: archery (93.2%); CNN_Scratch: golf (88.1%)."
+  },
+  {
+    "image": "gradcam_08_high_jump.png",
+    "true": "high jump",
+    "pred": "high jump",
+    "note": "Cả 3 mô hình Transfer Learning tập trung đúng vào chủ thể 'high jump', trong khi CNN_Scratch nhầm sang 'field hockey'. MobileNetV2: high jump (92.4%); ResNet18: high jump (75.5%); ResNet50: high jump (92.3%); CNN_Scratch: field hockey (33.0%)."
+  },
+  {
+    "image": "gradcam_09_canoe_slalom.png",
+    "true": "canoe slamon",
+    "pred": "canoe slamon",
+    "note": "Cả 4 mô hình đều nhận diện đúng 'canoe slamon', vùng đỏ tập trung vào chủ thể và dụng cụ đặc trưng. MobileNetV2: canoe slamon (90.3%); ResNet18: canoe slamon (94.2%); ResNet50: canoe slamon (92.0%); CNN_Scratch: canoe slamon (54.1%)."
+  },
+  {
+    "image": "gradcam_10_field_hockey_hard.png",
+    "true": "field hockey",
+    "pred": "archery",
+    "note": "Ca khó (39.1%): MobileNetV2 nhầm 'field hockey' sang 'archery', trong khi mô hình ResNet vẫn nhận diện đúng. MobileNetV2: archery (39.1%); ResNet18: field hockey (72.9%); ResNet50: field hockey (91.3%); CNN_Scratch: field hockey (71.1%)."
+  },
+  {
+    "image": "gradcam_11_archery_hard.png",
+    "true": "archery",
+    "pred": "archery",
+    "note": "Ca khó biên phân loại: các mô hình bị nhiễu bối cảnh/dụng cụ khi phân biệt 'archery' với 'archery'. MobileNetV2: archery (44.5%); ResNet18: golf (31.4%); ResNet50: basketball (64.7%); CNN_Scratch: basketball (87.4%)."
+  },
+  {
+    "image": "gradcam_12_volleyball_hard.png",
+    "true": "volleyball",
+    "pred": "tennis",
+    "note": "Ca khó (34.6%): MobileNetV2 nhầm 'volleyball' sang 'tennis', trong khi mô hình ResNet vẫn nhận diện đúng. MobileNetV2: tennis (34.6%); ResNet18: volleyball (31.7%); ResNet50: volleyball (58.8%); CNN_Scratch: volleyball (71.6%)."
+  }
+]

@@ -18,7 +18,7 @@ def is_dev_request(request: Request) -> bool:
     if settings is None:
         return True
     configured_token: str | None = getattr(settings, "DEV_TOKEN", None)
-    if not configured_token:
+    if not configured_token or not configured_token.strip():
         # Open access in local/demo environment
         return True
 

@@ -32,3 +32,8 @@ data/index/
 notebook/resnet50_v2_outputs/
 /_to_delete/
 /eval_realworld/
+/datasets/_moi_tai/
+/datasets/_review/
+/datasets/_loai_bo/
+/all_sportsnap_outputs/
+*.log

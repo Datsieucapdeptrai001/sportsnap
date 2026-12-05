@@ -12,11 +12,15 @@ import { Button } from './ui/button'
 type LoadPhase = 'library' | 'model' | 'ready' | 'error'
 let retrySequence = 0
 
-const SCALE_STEPS = [0.7, 1.0, 1.4] as const
+const SCALE_STEPS = [
+  { factor: 0.7, fov: '42deg', label: '0.7×' },
+  { factor: 1.0, fov: '30deg', label: '1.0×' },
+  { factor: 1.4, fov: '21deg', label: '1.4×' },
+] as const
 
 /**
  * Live camera AR overlay: a transparent, auto-rotating, drag-to-rotate
- * <model-viewer> floating over the running camera video, with live scale,
+ * <model-viewer> floating over the running camera video, with live zoom/scale,
  * pause/play spin, AR snapshot capture, and 1-tap mini-game launch.
  */
 export function CameraArOverlay({
@@ -27,6 +31,7 @@ export function CameraArOverlay({
   videoRef,
   onNativeAr,
   onOpenGame,
+  onDismiss,
   onRescan,
 }: {
   label: string
@@ -37,6 +42,8 @@ export function CameraArOverlay({
   /** Called inside the click gesture with the loaded viewer, so it can call activateAR(). */
   onNativeAr: (viewer: ModelViewerElement) => void
   onOpenGame?: () => void
+  /** Dismisses the AR overlay without immediately capturing new frames. */
+  onDismiss?: () => void
   onRescan: () => void
 }) {
   const viewerRef = useRef<ModelViewerElement>(null)
@@ -44,12 +51,14 @@ export function CameraArOverlay({
   const [src, setSrc] = useState(asset.glb)
   const [phase, setPhase] = useState<LoadPhase>('library')
   const [progress, setProgress] = useState(0)
-  const [scaleFactor, setScaleFactor] = useState<number>(1.0)
+  const [scaleIndex, setScaleIndex] = useState<number>(1)
   const [spinning, setSpinning] = useState(true)
   const [capturing, setCapturing] = useState(false)
   const name = sportNameVi(label)
   const viewerActive = phase === 'model' || phase === 'ready'
   const isFallback = src !== asset.glb
+  const currentScale = SCALE_STEPS[scaleIndex]
+  const scaleFactor = currentScale.factor
 
   useEffect(() => {
     let cancelled = false
@@ -68,8 +77,6 @@ export function CameraArOverlay({
   useEffect(() => {
     const viewer = viewerRef.current
     if (!viewerActive || !viewer) return
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const rotate = () => { viewer.autoRotate = spinning && !document.hidden && !motion.matches }
     const onLoad = () => { window.clearTimeout(timeout); setPhase('ready') }
     const onError = () => {
       window.clearTimeout(timeout)
@@ -83,20 +90,35 @@ export function CameraArOverlay({
     viewer.addEventListener('load', onLoad)
     viewer.addEventListener('error', onError)
     viewer.addEventListener('progress', onProgress)
-    document.addEventListener('visibilitychange', rotate)
-    motion.addEventListener('change', rotate)
-    rotate()
     if (viewer.loaded) onLoad()
     return () => {
       window.clearTimeout(timeout)
       viewer.removeEventListener('load', onLoad)
       viewer.removeEventListener('error', onError)
       viewer.removeEventListener('progress', onProgress)
-      document.removeEventListener('visibilitychange', rotate)
-      motion.removeEventListener('change', rotate)
-      viewer.autoRotate = false
     }
-  }, [viewerActive, attempt, src, spinning])
+  }, [viewerActive, attempt, src])
+
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewerActive || !viewer) return
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const syncRotation = () => {
+      try {
+        viewer.autoRotate = spinning && !document.hidden && !motion.matches
+      } catch {
+        // Ignore teardown race when model-viewer detaches
+      }
+    }
+    document.addEventListener('visibilitychange', syncRotation)
+    motion.addEventListener('change', syncRotation)
+    syncRotation()
+    return () => {
+      document.removeEventListener('visibilitychange', syncRotation)
+      motion.removeEventListener('change', syncRotation)
+      try { viewer.autoRotate = false } catch { /* ignore */ }
+    }
+  }, [viewerActive, spinning, phase])
 
   function retry() {
     setSrc(asset.glb)
@@ -131,8 +153,8 @@ export function CameraArOverlay({
         await new Promise<void>((resolve) => {
           const img = new Image()
           img.onload = () => {
-            const boxW = w * 0.72 * scaleFactor
-            const boxH = h * 0.72 * scaleFactor
+            const boxW = w * 0.78
+            const boxH = h * 0.78
             const aspect = img.width / Math.max(img.height, 1)
             let drawW = boxW
             let drawH = boxW / aspect
@@ -162,7 +184,7 @@ export function CameraArOverlay({
       ctx.fillStyle = 'rgba(255,255,255,0.85)'
       ctx.font = `500 ${Math.round(badgeH * 0.24)}px system-ui, -apple-system, sans-serif`
       const pct = (confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
-      ctx.fillText(`SportSnap AR · ${label} · ${pct}%`, pad + 18, h - pad - badgeH * 0.18)
+      ctx.fillText(`SportSnap AR · ${pct}%`, pad + 18, h - pad - badgeH * 0.18)
 
       const link = document.createElement('a')
       const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_')
@@ -179,10 +201,10 @@ export function CameraArOverlay({
 
   return (
     <div className="absolute inset-0" aria-label="Mô hình 3D trên camera">
-      <div className="pointer-events-none absolute top-3 left-3 z-10 max-w-[65%] rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-lg backdrop-blur" role="status">
-        <p className="truncate text-lg leading-tight font-bold capitalize sm:text-xl">{name}</p>
+      <div className="pointer-events-none absolute top-3 left-3 z-10 max-w-[60%] rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-lg backdrop-blur" role="status">
+        <p className="truncate text-lg leading-tight font-bold sm:text-xl">{name}</p>
         <p className="truncate text-xs text-white/80">
-          <span className="capitalize">{label}</span> · <span className="tabular-nums">{(confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%</span>
+          <span className="tabular-nums">{(confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%</span>
           {isFallback && ' · mô hình thay thế'}
         </p>
       </div>
@@ -190,21 +212,32 @@ export function CameraArOverlay({
         {phase === 'ready' && (
           <Button
             variant="outline"
-            className="size-10 min-h-10 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
+            className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
             aria-label={spinning ? 'Tạm dừng xoay 3D' : 'Tiếp tục xoay 3D'}
             onClick={() => setSpinning((v) => !v)}
           >
-            {spinning ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+            {spinning ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
           </Button>
         )}
         <Button
           variant="outline"
-          className="min-h-10 border-white/30 bg-black/70 px-3 text-xs text-white hover:bg-black/85"
+          className="min-h-11 border-white/30 bg-black/70 px-3 text-xs text-white hover:bg-black/85"
           disabled={!cameraReady}
           onClick={onRescan}
         >
-          <X size={15} aria-hidden="true" />Tắt AR / Quét lại
+          <RotateCcw size={14} aria-hidden="true" />Quét lại
         </Button>
+        {onDismiss && (
+          <Button
+            variant="outline"
+            className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
+            aria-label="Tắt lớp 3D trên camera"
+            title="Tắt lớp 3D trên camera"
+            onClick={onDismiss}
+          >
+            <X size={16} aria-hidden="true" />
+          </Button>
+        )}
       </div>
 
       <div className="absolute inset-x-0 top-14 bottom-24 flex items-center justify-center">
@@ -216,6 +249,9 @@ export function CameraArOverlay({
             alt={isFallback ? 'Mô hình 3D cúp thay thế' : `Mô hình 3D môn ${name}`}
             {...AR_VIEWER_ATTRIBUTES}
             scale={`${scaleFactor} ${scaleFactor} ${scaleFactor}`}
+            field-of-view={currentScale.fov}
+            min-field-of-view="16deg"
+            max-field-of-view="50deg"
             auto-rotate={spinning}
             rotation-per-second="20deg"
             interaction-prompt="none"
@@ -244,15 +280,16 @@ export function CameraArOverlay({
 
       <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-2">
         {phase === 'ready' && (
-          <div className="flex items-center gap-1 rounded-full border border-white/20 bg-black/70 px-2 py-1 text-xs text-white backdrop-blur" role="group" aria-label="Tỷ lệ mô hình 3D">
-            {SCALE_STEPS.map((val) => (
+          <div className="flex items-center gap-1 rounded-full border border-white/20 bg-black/70 px-2 py-1 text-xs text-white backdrop-blur" role="group" aria-label="Thu phóng mô hình 3D">
+            {SCALE_STEPS.map((step, idx) => (
               <button
-                key={val}
+                key={step.label}
                 type="button"
-                onClick={() => setScaleFactor(val)}
-                className={`rounded-full px-2.5 py-0.5 font-medium tabular-nums transition-colors ${scaleFactor === val ? 'bg-primary text-primary-foreground' : 'text-white/80 hover:bg-white/15'}`}
+                aria-pressed={scaleIndex === idx}
+                onClick={() => setScaleIndex(idx)}
+                className={`rounded-full px-2.5 py-0.5 font-medium tabular-nums transition-colors ${scaleIndex === idx ? 'bg-primary text-primary-foreground' : 'text-white/80 hover:bg-white/15'}`}
               >
-                {val.toFixed(1)}×
+                {step.label}
               </button>
             ))}
           </div>
@@ -272,7 +309,7 @@ export function CameraArOverlay({
               disabled={phase !== 'ready'}
               onClick={onOpenGame}
             >
-              <Gamepad2 size={16} aria-hidden="true" />Mini-game AR
+              <Gamepad2 size={16} aria-hidden="true" />Mini-game
             </Button>
           )}
           <Button

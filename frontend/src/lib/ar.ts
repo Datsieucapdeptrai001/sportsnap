@@ -135,11 +135,17 @@ export type ArAvailability =
 export const UNCERTAIN_AR_MESSAGE =
   'Kết quả chưa chắc chắn. Hãy chọn môn trong 3 gợi ý hoặc chụp lại trước khi mở 3D & AR.'
 
+export const OUT_OF_SCOPE_LABEL = '__out_of_scope__'
+
+export const OUT_OF_SCOPE_AR_MESSAGE =
+  'Ảnh đã được đánh dấu không thuộc 20 môn thể thao hỗ trợ nên mô hình 3D & AR đang tạm khóa.'
+
 export interface ResolvedPrediction {
   label: string
   is_uncertain: boolean
   needsConfirmation: boolean
   confirmedByUser: boolean
+  outOfScope?: boolean
 }
 
 export interface SportSuggestion {
@@ -148,8 +154,25 @@ export interface SportSuggestion {
 }
 
 /**
+ * Returns true when overriding a high-confidence AI prediction (>= 85%) to a sport
+ * outside Top-3 should trigger an explicit inline confirmation / preview option.
+ */
+export function shouldWarnHighConfidenceOverride(
+  predictedLabel: string | undefined,
+  predictedConfidence: number | undefined,
+  top3: ReadonlyArray<{ label: string }> | undefined,
+  nextLabel: string,
+): boolean {
+  if (!predictedLabel || typeof predictedConfidence !== 'number') return false
+  if (predictedConfidence < 0.85) return false
+  if (nextLabel === predictedLabel) return false
+  const inTop3 = (top3 ?? []).some((item) => item.label === nextLabel)
+  return !inTop3
+}
+
+/**
  * Resolves the effective sport label and uncertainty state for 3D/AR gating.
- * An uncertain prediction stays gated until the user explicitly confirms a sport.
+ * An uncertain or out-of-scope prediction stays gated until a valid sport is selected.
  */
 export function resolvePredictionForAr(
   result: { label: string; is_uncertain: boolean } | null,
@@ -157,6 +180,15 @@ export function resolvePredictionForAr(
 ): ResolvedPrediction | null {
   if (!result) return null
   const confirmed = confirmedLabel?.trim() || null
+  if (confirmed === OUT_OF_SCOPE_LABEL) {
+    return {
+      label: result.label,
+      is_uncertain: true,
+      needsConfirmation: false,
+      confirmedByUser: false,
+      outOfScope: true,
+    }
+  }
   if (confirmed) {
     return {
       label: confirmed,

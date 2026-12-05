@@ -38,12 +38,25 @@ export interface ArGameSnapshot {
   streak: number
   left: number | null
   result: 'win' | 'lose' | null
+  winScore?: number
   best: number
   markerPos?: number
   zoneCenter?: number
   zoneWidth?: number
   targetX?: number
   targetY?: number
+  openAimX?: number
+  playerX?: number
+  nextHazard?: { x: number; z: number; kind: string; safeX: number } | null
+  rallyTarget?: { x: number; y: number; side: string }
+  rallyPhase?: number
+  returning?: boolean
+  activePad?: { x: number; y: number; kind: string } | null
+  koMeter?: number
+  playerProgress?: number
+  rivalProgress?: number
+  nextHand?: 'left' | 'right'
+  inFlipWindow?: boolean
   ballState?: 'idle' | 'flying' | 'scored' | 'saved' | 'missed'
   canvasWidth?: number
   canvasHeight?: number
@@ -234,6 +247,9 @@ export async function setupMockApi(
   }
 }
 
+export const AR_TRIGGER_SELECTOR =
+  'button:has-text("🎮 Mini-game 2D & AR"), button:has-text("🏀 Ném bóng rổ 3D AR"), button:has-text("⚽ Sút phạt đền 3D AR"), button:has-text("Xem AR")'
+
 export async function openArDialog(page: Page, label: string): Promise<void> {
   // Switch to gallery mode so CameraScanner stops holding camera
   const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
@@ -248,9 +264,7 @@ export async function openArDialog(page: Page, label: string): Promise<void> {
     buffer: DUMMY_JPEG,
   })
 
-  const openBtn = page.locator(
-    'button:has-text("🎮 Chơi & xem AR"), button:has-text("🏀 Ném bóng rổ 3D AR"), button:has-text("⚽ Sút phạt đền 3D AR"), button:has-text("🏀 Ném bóng rổ AR")',
-  ).first()
+  const openBtn = page.locator(AR_TRIGGER_SELECTOR).first()
   await openBtn.waitFor({ state: 'visible', timeout: 5000 })
   await openBtn.click()
 
@@ -284,12 +298,9 @@ export async function swipeShoot(page: Page, targetX: number): Promise<void> {
     const startX = rect.left + rect.width / 2
     const startY = rect.bottom - 40
 
-    // For TARGET_Y = 0.3: power = 0.75, speed = 1.9 px/ms
-    // Let |dy| = 100px -> dt = 100 / 1.9 = ~52.6ms -> 50ms
-    const dy = -100
-    const dt = 50
-    const lean = Math.max(-1, Math.min(1, (tx - 0.5) * 2))
-    const dx = lean * Math.abs(dy)
+    let tDown = performance.now()
+    const onDown = () => { tDown = performance.now() }
+    window.addEventListener('pointerdown', onDown, { capture: true, once: true })
 
     canvas.dispatchEvent(new PointerEvent('pointerdown', {
       clientX: startX,
@@ -299,7 +310,13 @@ export async function swipeShoot(page: Page, targetX: number): Promise<void> {
       cancelable: true,
     }))
 
-    await new Promise((resolve) => setTimeout(resolve, dt))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    // Scale dy against measured elapsed ms so TARGET_Y = 0.30 is immune to Chromium timer jitter.
+    const elapsed = Math.max(performance.now() - tDown, 45)
+    const dy = -1.9 * elapsed
+    const lean = Math.max(-1, Math.min(1, (tx - 0.5) * 2))
+    const dx = lean * Math.abs(dy)
 
     window.dispatchEvent(new PointerEvent('pointerup', {
       clientX: startX + dx,
@@ -351,6 +368,109 @@ export async function tapMashFast(page: Page, totalTaps: number): Promise<void> 
     await page.waitForTimeout(160)
     const snap = await getGameSnapshot(page)
     if (snap && snap.phase === 'over') break
+  }
+}
+
+export async function playSteerToWin(page: Page): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < 20000) {
+    const snap = await getGameSnapshot(page)
+    if (!snap || snap.phase === 'over') break
+    if (snap.nextHazard) {
+      await page.evaluate((tx) => {
+        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        if (!canvas) return
+        const rect = canvas.getBoundingClientRect()
+        canvas.dispatchEvent(new PointerEvent('pointerdown', {
+          clientX: rect.left + tx * rect.width,
+          clientY: rect.top + rect.height * 0.72,
+          pointerId: 1,
+          bubbles: true,
+          cancelable: true,
+        }))
+      }, snap.nextHazard.safeX)
+    }
+    await page.waitForTimeout(90)
+  }
+}
+
+export async function playRallyMatch(page: Page): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < 25000) {
+    const snap = await getGameSnapshot(page)
+    if (!snap || snap.phase === 'over') break
+    if (!snap.returning && snap.rallyTarget && (snap.rallyPhase ?? 0) >= 0.72 && (snap.rallyPhase ?? 0) <= 0.90) {
+      await page.evaluate(({ rx, ry }) => {
+        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        if (!canvas) return
+        const rect = canvas.getBoundingClientRect()
+        canvas.dispatchEvent(new PointerEvent('pointerdown', {
+          clientX: rect.left + rx * rect.width,
+          clientY: rect.top + ry * rect.height,
+          pointerId: 1,
+          bubbles: true,
+          cancelable: true,
+        }))
+      }, { rx: snap.rallyTarget.x, ry: snap.rallyTarget.y })
+      await page.waitForTimeout(300)
+    }
+    await page.waitForTimeout(50)
+  }
+}
+
+export async function playReflexToWin(page: Page): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < 18000) {
+    const snap = await getGameSnapshot(page)
+    if (!snap || snap.phase === 'over') break
+    if (snap.activePad && snap.activePad.kind !== 'guard') {
+      await page.evaluate(({ px, py }) => {
+        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        if (!canvas) return
+        const rect = canvas.getBoundingClientRect()
+        canvas.dispatchEvent(new PointerEvent('pointerdown', {
+          clientX: rect.left + px * rect.width,
+          clientY: rect.top + py * rect.height,
+          pointerId: 1,
+          bubbles: true,
+          cancelable: true,
+        }))
+      }, { px: snap.activePad.x, py: snap.activePad.y })
+      await page.waitForTimeout(210)
+    }
+    await page.waitForTimeout(80)
+  }
+}
+
+export async function playRhythmSwimToWin(page: Page): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < 18000) {
+    const snap = await getGameSnapshot(page)
+    if (!snap || snap.phase === 'over') break
+    const nx = snap.inFlipWindow ? 0.5 : snap.nextHand === 'left' ? 0.25 : 0.75
+    const ny = snap.inFlipWindow ? 0.6 : 0.78
+    await page.evaluate(({ x, y }) => {
+      const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+      if (!canvas) return
+      const rect = canvas.getBoundingClientRect()
+      canvas.dispatchEvent(new PointerEvent('pointerdown', {
+        clientX: rect.left + x * rect.width,
+        clientY: rect.top + y * rect.height,
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+      }))
+    }, { x: nx, y: ny })
+    await page.waitForTimeout(140)
+  }
+}
+
+export async function waitUntilGameOver(page: Page, maxMs = 20000): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < maxMs) {
+    const snap = await getGameSnapshot(page)
+    if (snap && snap.phase === 'over') break
+    await page.waitForTimeout(250)
   }
 }
 

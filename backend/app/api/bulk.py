@@ -9,7 +9,15 @@ from starlette.responses import Response, StreamingResponse
 
 from app.core.auth import is_dev_request
 from app.core.errors import APIError
-from app.schemas import BulkCreated, BulkResults, BulkResultsQuery, BulkStatus, ErrorResponse
+from app.schemas import (
+    BulkCreated,
+    BulkItemPatchRequest,
+    BulkItemPatchResponse,
+    BulkResults,
+    BulkResultsQuery,
+    BulkStatus,
+    ErrorResponse,
+)
 from app.services.bulk_job import BulkJobStore
 
 
@@ -95,6 +103,30 @@ def get_bulk_thumbnail(request: Request, job_id: str, index: int) -> Response:
 @router.get("/{job_id}/image/{index}")
 def get_bulk_image(request: Request, job_id: str, index: int) -> Response:
     return image_response(request, job_id, index, False)
+
+
+@router.patch("/{job_id}/items/{index}", response_model=BulkItemPatchResponse)
+def patch_bulk_item(
+    request: Request,
+    job_id: str,
+    index: int,
+    body: BulkItemPatchRequest,
+) -> BulkItemPatchResponse:
+    return request.app.state.bulk_jobs.update_item(job_id, index, body)
+
+
+@router.get("/{job_id}/csv")
+def download_bulk_csv(request: Request, job_id: str) -> Response:
+    csv_bytes = request.app.state.bulk_jobs.export_csv(job_id)
+    return Response(
+        csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="sportsnap_report.csv"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/{job_id}/download")

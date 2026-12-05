@@ -123,7 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=config.CORS_ORIGINS,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
 
@@ -135,9 +135,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def validation_error_handler(
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        body = ErrorResponse(error=ErrorDetail(
-            code="bad_request", message="Yêu cầu không hợp lệ. Vui lòng gửi ảnh trong trường file."
-        ))
+        errors = exc.errors()
+        file_related = any(
+            isinstance(err.get("loc"), (list, tuple)) and "file" in err["loc"]
+            for err in errors
+        )
+        message = (
+            "Yêu cầu không hợp lệ. Vui lòng gửi ảnh trong trường file."
+            if file_related
+            else "Yêu cầu không hợp lệ. Vui lòng kiểm tra lại dữ liệu gửi lên."
+        )
+        body = ErrorResponse(error=ErrorDetail(code="bad_request", message=message))
         return JSONResponse(status_code=400, content=body.model_dump())
 
     @application.exception_handler(HTTPException)

@@ -88,6 +88,10 @@ def preprocess_batch(
         from tensorflow.keras.applications.resnet50 import preprocess_input
 
         return np.asarray(preprocess_input(batch.copy()), dtype=np.float32)
+    if preprocess == "resnet18":
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        return np.asarray((batch / np.float32(255.0) - mean) / std, dtype=np.float32)
     if preprocess == "none":
         return batch
     raise ValueError(f"Unsupported preprocess mode: {preprocess}")

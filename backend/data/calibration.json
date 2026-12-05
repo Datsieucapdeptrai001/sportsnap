@@ -1,0 +1,18 @@
+{
+  "model": "ResNet50",
+  "temperature": 0.44,
+  "threshold": 0.9,
+  "threshold_rule": "ngưỡng lớn nhất vẫn chấp nhận >= 95% ảnh validation (xác suất đã chia nhiệt độ)",
+  "apply": "p = softmax(log(p_model) / temperature); cảnh báo nếu max(p) < threshold",
+  "ece_test_before": 0.1308,
+  "ece_test_after": 0.0126,
+  "test_at_threshold": {
+    "nguong": 0.9,
+    "ty_le_chap_nhan": 0.94,
+    "acc_tren_anh_chap_nhan": 0.9979,
+    "anh_dung_bi_canh_bao": 18.0,
+    "anh_sai_bi_bat": 12.0,
+    "tong_anh_sai": 13.0
+  },
+  "non_sport": null
+}

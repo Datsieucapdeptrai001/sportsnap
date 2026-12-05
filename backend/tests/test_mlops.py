@@ -219,3 +219,60 @@ def test_retrain_in_place_updates_existing_checkpoint_without_new_version(tmp_pa
         assert not (settings.registry_dir / "v2").exists()
     finally:
         conn.close()
+
+
+def test_registry_resyncs_v1_when_labels_mismatch(tmp_path: Path) -> None:
+    from sportsnap_lib.registry import ensure_initial_version
+
+    src_dir = tmp_path / "models"
+    src_dir.mkdir(parents=True)
+    src_model = src_dir / "ResNet50_finetune_best.keras"
+    src_labels = src_dir / "labels.json"
+    src_model.write_bytes(b"new-v4-weights")
+    src_labels.write_text('["american football", "soccer"]', encoding="utf-8")
+
+    data_dir = tmp_path / "data"
+    settings = LibrarySettings(
+        project_root=tmp_path,
+        data_dir=data_dir,
+        db_path=data_dir / "library.db",
+        index_dir=data_dir / "index",
+        thumbs_dir=data_dir / "thumbs",
+        registry_dir=data_dir / "models_registry",
+        source_model_path=src_model,
+        source_labels_path=src_labels,
+    )
+    settings.ensure_dirs()
+    v1_dir = settings.registry_dir / "v1"
+    v1_dir.mkdir(parents=True, exist_ok=True)
+    stale_model = v1_dir / "ResNet50_finetune_best.keras"
+    stale_labels = v1_dir / "labels.json"
+    stale_model.write_bytes(b"old-shifted-weights")
+    stale_labels.write_text('["archery", "football"]', encoding="utf-8")
+
+    conn = init_db(settings.db_path)
+    try:
+        register_version(
+            conn,
+            version="v1",
+            parent=None,
+            train_set_hash="old",
+            n_corrections_used=1,
+            metrics={},
+            temperature=1.59,
+            tau_high=0.85,
+            tau_low=0.40,
+            preprocess="resnet50",
+            backbone="resnet50",
+            checkpoint_path=stale_model,
+            labels_path=stale_labels,
+            activate=True,
+        )
+        synced = ensure_initial_version(conn, settings)
+        assert synced.version == "v1"
+        assert synced.n_corrections_used == 0
+        assert synced.metrics.get("resynced_on_label_mismatch") is True
+        assert stale_model.read_bytes() == b"new-v4-weights"
+        assert stale_labels.read_text(encoding="utf-8") == '["american football", "soccer"]'
+    finally:
+        conn.close()

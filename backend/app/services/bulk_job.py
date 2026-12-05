@@ -1,6 +1,7 @@
 """Disk-backed bulk jobs; only a single inference batch is held in memory."""
 
 import csv
+import io
 import logging
 import re
 import shutil
@@ -23,7 +24,17 @@ from starlette.datastructures import UploadFile
 
 from app.core.config import Settings
 from app.core.errors import APIError
-from app.schemas import BulkItem, BulkResultItem, BulkResults, BulkResultsQuery, BulkStatus, BulkSummary, ClassConfidence
+from app.schemas import (
+    BulkItem,
+    BulkItemPatchRequest,
+    BulkItemPatchResponse,
+    BulkResultItem,
+    BulkResults,
+    BulkResultsQuery,
+    BulkStatus,
+    BulkSummary,
+    ClassConfidence,
+)
 from app.services.inference import Classifier, SUPPORTED_CONTENT_TYPES, SUPPORTED_FORMATS, preprocess_image
 
 
@@ -54,6 +65,12 @@ def label_folder(label: str) -> str:
     return re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", normal)) or "sport"
 
 
+def normalize_search(text: str) -> str:
+    normal = unicodedata.normalize("NFKD", text.casefold().replace("đ", "d"))
+    stripped = "".join(char for char in normal if not unicodedata.combining(char))
+    return re.sub(r"[\s_-]+", " ", stripped).strip()
+
+
 def csv_cell(value: object) -> str:
     text = "" if value is None else str(value)
     return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) else text
@@ -73,6 +90,9 @@ class BulkJob:
     status: str = "queued"
     inputs: list[InputImage] = field(default_factory=list)
     items: list[BulkItem] = field(default_factory=list)
+    originals: dict[int, BulkItem] = field(default_factory=dict)
+    edit_version: int = 0
+    built_version: int = 0
     error: str | None = None
     finished_at: float | None = None
     cancel: Event = field(default_factory=Event)
@@ -121,7 +141,7 @@ class BulkJobStore:
     def _remove_files(self, job: BulkJob) -> None:
         with job.io_lock:
             if job.downloads == 0 and job.directory.exists():
-                shutil.rmtree(job.directory)
+                shutil.rmtree(job.directory, ignore_errors=True)
 
     def stage(self, job: BulkJob, files: list[UploadFile]) -> None:
         used: set[str] = set()
@@ -202,7 +222,11 @@ class BulkJobStore:
                     if image.error:
                         continue
                     try:
-                        arrays.append(preprocess_image(image.path.read_bytes(), preprocess=active_preprocess))
+                        with job.io_lock:
+                            if job.cancel.is_set() or job.files_removed:
+                                return
+                            raw_bytes = image.path.read_bytes()
+                        arrays.append(preprocess_image(raw_bytes, preprocess=active_preprocess))
                         valid.append(index)
                     except APIError as exc:
                         items[index].error = "unsupported_format" if exc.body.error.code == "unsupported_format" else "corrupt"
@@ -234,10 +258,15 @@ class BulkJobStore:
                     if job.cancel.is_set():
                         return
                     job.items.extend(items)
+            with self.lock:
+                ver_snap = job.edit_version
+                inputs_snap = list(job.inputs)
+                items_snap = [it.model_copy(deep=True) for it in job.items]
             with job.io_lock:
                 if job.cancel.is_set():
                     return
-                self._build_zip(job)
+                self._write_zip(job, inputs_snap, items_snap)
+                job.built_version = ver_snap
             with self.lock:
                 if not job.cancel.is_set():
                     job.status = "done"
@@ -254,21 +283,30 @@ class BulkJobStore:
             if job.cancel.is_set():
                 self._remove_files(job)
 
-    def _build_zip(self, job: BulkJob) -> None:
+    @staticmethod
+    def _format_csv_text(items: list[BulkItem]) -> str:
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["filename", "predicted", "confidence", "top2", "top2_confidence", "folder", "error"])
+        for item in items:
+            if item.excluded:
+                continue
+            second = item.top3[1] if len(item.top3) > 1 else None
+            writer.writerow([csv_cell(value) for value in (
+                item.filename, item.label, item.confidence, second.label if second else None,
+                second.confidence if second else None, item.folder, item.error,
+            )])
+        return buf.getvalue()
+
+    def _write_zip(self, job: BulkJob, inputs: list[InputImage], items: list[BulkItem]) -> None:
         report = job.directory / "report.csv"
-        with report.open("w", encoding="utf-8-sig", newline="") as stream:
-            writer = csv.writer(stream)
-            writer.writerow(["filename", "predicted", "confidence", "top2", "top2_confidence", "folder", "error"])
-            for item in job.items:
-                second = item.top3[1] if len(item.top3) > 1 else None
-                writer.writerow([csv_cell(value) for value in (
-                    item.filename, item.label, item.confidence, second.label if second else None,
-                    second.confidence if second else None, item.folder, item.error,
-                )])
+        report.write_bytes(self._format_csv_text(items).encode("utf-8-sig"))
         with ZipFile(job.directory / "result.zip", "w") as archive:
-            for image, item in zip(job.inputs, job.items):
+            for image, item in zip(inputs, items):
                 if job.cancel.is_set():
                     return
+                if item.excluded:
+                    continue
                 archive.write(image.path, f"{item.folder}/{item.filename}")
             archive.write(report, "report.csv")
 
@@ -295,26 +333,48 @@ class BulkJobStore:
     def _summary(job: BulkJob) -> BulkSummary:
         counts: dict[str, int] = {}
         for item in job.items:
-            if item.label:
+            if not item.excluded and item.label:
                 counts[item.label] = counts.get(item.label, 0) + 1
         return BulkSummary(
             total=len(job.inputs), processed=len(job.items), counts=counts,
-            uncertain=sum(item.is_uncertain for item in job.items),
-            errors=sum(item.error is not None for item in job.items),
+            uncertain=sum(not item.excluded and item.is_uncertain for item in job.items),
+            errors=sum(not item.excluded and item.error is not None for item in job.items),
         )
+
+    @staticmethod
+    def _representatives(job: BulkJob) -> dict[str, int]:
+        best: dict[str, tuple[tuple[bool, float, int], int]] = {}
+        for index, item in enumerate(job.items):
+            if item.excluded or item.error is not None or not item.label:
+                continue
+            # Prefer natural AI predictions for representative folder thumbnails unless only manual overrides exist.
+            rank = (not item.manual_override, item.confidence if item.confidence is not None else 0.0, -index)
+            prev = best.get(item.label)
+            if prev is None or rank > prev[0]:
+                best[item.label] = (rank, index)
+        return {label: pair[1] for label, pair in best.items()}
 
     def results(self, job_id: str, query: BulkResultsQuery) -> BulkResults:
         limit = query.limit if query.limit is not None else self.config.BULK_RESULTS_PAGE_SIZE
         if limit > self.config.BULK_RESULTS_MAX_LIMIT:
             raise APIError(400, "bad_request", f"Mỗi trang chỉ được có tối đa {self.config.BULK_RESULTS_MAX_LIMIT} kết quả.")
+        needle = normalize_search(query.q.strip()) if query.q else ""
         self.cleanup()
         with self.lock:
             job = self._get(job_id)
             summary = self._summary(job)
+            representatives = self._representatives(job)
+            excluded_count = sum(item.excluded for item in job.items)
+            classes = list(self.labels)
             # Snapshot all processed results before filtering, sorting or paging.
-            rows = [(index, item) for index, item in enumerate(job.items)
-                    if (not query.label or item.label == query.label)
-                    and (not query.uncertain or item.is_uncertain)]
+            rows = [
+                (index, item.model_copy(deep=True))
+                for index, item in enumerate(job.items)
+                if item.excluded == query.excluded
+                and (not query.label or item.label == query.label)
+                and (not query.uncertain or item.is_uncertain)
+                and (not needle or needle in normalize_search(item.filename))
+            ]
         if query.sort == "filename":
             rows.sort(key=lambda row: (row[1].filename.casefold(), row[0]))
         else:
@@ -326,8 +386,71 @@ class BulkJobStore:
             ))
         return BulkResults(
             items=[BulkResultItem(index=index, **item.model_dump()) for index, item in rows[query.offset:query.offset + limit]],
-            total=len(rows), offset=query.offset, limit=limit, summary=summary,
+            total=len(rows),
+            offset=query.offset,
+            limit=limit,
+            summary=summary,
+            representatives=representatives,
+            excluded_count=excluded_count,
+            classes=classes,
         )
+
+    def update_item(self, job_id: str, index: int, patch: BulkItemPatchRequest) -> BulkItemPatchResponse:
+        self.cleanup()
+        with self.lock:
+            job = self._get(job_id)
+            if job.files_removed or job.status in {"cancelled", "error"}:
+                raise APIError(409, "job_not_ready", "Không thể chỉnh sửa kết quả khi tệp tạm đã xóa hoặc lượt đã hủy.")
+            if index < 0 or index >= len(job.items):
+                raise APIError(404, "image_not_found", "Không tìm thấy ảnh trong lượt phân loại.")
+            if index not in job.originals:
+                job.originals[index] = job.items[index].model_copy(deep=True)
+            orig = job.originals[index]
+            current = job.items[index]
+
+            if patch.reset:
+                job.items[index] = orig.model_copy(deep=True)
+                job.originals.pop(index, None)
+                job.edit_version += 1
+            else:
+                if patch.label is None and patch.excluded is None:
+                    raise APIError(400, "bad_request", "Vui lòng cung cấp môn thể thao hoặc trạng thái loại bỏ.")
+                if patch.label is not None:
+                    if current.error is not None:
+                        raise APIError(400, "bad_request", "Không thể gán môn thể thao cho tệp bị lỗi.")
+                    clean_label = patch.label.strip()
+                    if clean_label not in self.labels:
+                        raise APIError(400, "bad_request", "Môn thể thao được chọn không hợp lệ.")
+                    current.label = clean_label
+                    current.is_uncertain = False
+                    current.manual_override = True
+                    current.original_label = orig.label
+                    current.folder = label_folder(clean_label)
+                    if patch.excluded is None:
+                        current.excluded = False
+                if patch.excluded is not None:
+                    current.excluded = patch.excluded
+                job.edit_version += 1
+
+            updated = job.items[index].model_copy(deep=True)
+            summary = self._summary(job)
+            representatives = self._representatives(job)
+            excluded_count = sum(it.excluded for it in job.items)
+        return BulkItemPatchResponse(
+            item=BulkResultItem(index=index, **updated.model_dump()),
+            summary=summary,
+            representatives=representatives,
+            excluded_count=excluded_count,
+        )
+
+    def export_csv(self, job_id: str) -> bytes:
+        self.cleanup()
+        with self.lock:
+            job = self._get(job_id)
+            if job.status != "done":
+                raise APIError(409, "job_not_ready", "Chỉ có thể xuất CSV khi phân loại đã hoàn tất.")
+            items_snap = [it.model_copy(deep=True) for it in job.items]
+        return self._format_csv_text(items_snap).encode("utf-8-sig")
 
     def image(self, job_id: str, index: int, thumbnail: bool) -> bytes:
         self.cleanup()
@@ -384,6 +507,21 @@ class BulkJobStore:
 
     def download(self, job_id: str) -> tuple[Iterator[bytes], Callable[[], None]]:
         self.cleanup()
+        with self.lock:
+            job = self._get(job_id)
+            if job.status != "done" or job.files_removed:
+                raise APIError(409, "job_not_ready", "Chỉ có thể tải ZIP khi phân loại đã hoàn tất.")
+            target_ver = job.edit_version
+            needs_rebuild = job.built_version != target_ver
+            inputs_snap = list(job.inputs) if needs_rebuild else []
+            items_snap = [it.model_copy(deep=True) for it in job.items] if needs_rebuild else []
+
+        if needs_rebuild:
+            with job.io_lock:
+                if not job.files_removed and not job.cancel.is_set() and job.built_version != target_ver:
+                    self._write_zip(job, inputs_snap, items_snap)
+                    job.built_version = target_ver
+
         # Open before responding, and keep a lease until streaming finishes.
         with self.lock:
             job = self._get(job_id)

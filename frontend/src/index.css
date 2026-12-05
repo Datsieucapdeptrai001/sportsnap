@@ -2,6 +2,17 @@
 @import "@fontsource/barlow-condensed/600.css";
 @import "@fontsource/barlow-condensed/700.css";
 
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
 /* Geist (SIL OFL 1.1, see assets/fonts/OFL-Geist.txt), self-hosted with the Vietnamese subset. */
 @font-face {
   font-family: "Geist";
@@ -169,6 +180,15 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* Glass & HUD utility classes */
 .glass-surface {
   background: var(--card);
@@ -180,13 +200,13 @@ button:not(:disabled) {
   border-color: var(--border);
 }
 
-/* Subtle scrollbars for horizontally-scrollable sport tag lists. */
-.sport-tags::-webkit-scrollbar {
-  height: 4px;
+/* Hide raw scrollbars on horizontally-scrollable sport tag strips (navigated via buttons & swipe). */
+.sport-tags {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-.sport-tags::-webkit-scrollbar-thumb {
-  background-color: var(--border);
-  border-radius: 9999px;
+.sport-tags::-webkit-scrollbar {
+  display: none;
 }
 
 @layer utilities {
@@ -235,8 +255,17 @@ button:not(:disabled) {
     background: linear-gradient(90deg, transparent, rgb(52 211 153 / 0.18));
   }
 
+  .court-box {
+    border: 2px dashed color-mix(in srgb, var(--court-color, var(--border)) 45%, transparent);
+  }
+
   .skeleton {
-    background: linear-gradient(90deg, var(--muted) 0%, #273449 50%, var(--muted) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--muted) 0%,
+      color-mix(in srgb, var(--foreground) 12%, var(--muted)) 50%,
+      var(--muted) 100%
+    );
     background-size: 200% 100%;
     animation: skeleton 1.4s ease-in-out infinite;
   }

@@ -174,5 +174,110 @@ def test_ingest_idempotency_and_hybrid_search(tmp_path: Path) -> None:
         all_items, total = browse_images(conn)
         assert total == 3
         assert len(all_items) == 3
+
+        # Removing an image vector from NumpyVectorIndex drops it cleanly from future searches
+        removed_id = hits[0].image_id
+        assert vec_index.remove(removed_id) is True
+        assert vec_index.remove(removed_id) is False
+        assert vec_index.size == 2
+        hits_after, _ = search_by_text(conn, vec_index, embedder, "bắn cung", k=5)
+        assert all(item.image_id != removed_id for item in hits_after)
+    finally:
+        conn.close()
+
+
+def test_library_write_endpoints_require_dev_token_when_configured(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from app.core.config import Settings
+    from app.main import create_app
+
+    (tmp_path / "frontend" / "dist").mkdir(parents=True)
+    (tmp_path / "backend" / "models").mkdir(parents=True)
+    (tmp_path / "backend" / "data").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "experiments.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "backend" / "models" / "labels.json").write_text('["archery", "boxing"]', encoding="utf-8")
+    (tmp_path / "backend" / "models" / "best_model.keras").write_bytes(b"dummy_weights")
+    monkeypatch.setenv("DEV_TOKEN", "secret-qa-token")
+
+    settings = Settings(
+        _env_file=None,
+        BASE_DIR=tmp_path,
+        MODEL_PATH=Path("backend/models/best_model.keras"),
+        LABELS_PATH=Path("backend/models/labels.json"),
+    )
+
+    from unittest.mock import patch
+    with patch("app.main.load_keras_model") as mock_load:
+        mock_load.return_value = Mock(output_shape=(None, 2))
+        app = create_app(settings)
+        with TestClient(app) as client:
+            assert client.post("/api/library/ingest", json={"folder": "datasets/anh-ngoai"}).status_code == 403
+            assert client.delete("/api/library/images/999").status_code == 403
+            assert client.post("/api/library/retrain", json={"epochs": 1, "activate": False}).status_code == 403
+            assert client.post("/api/library/models/v1/promote").status_code == 403
+            assert client.post("/api/library/maintenance/prune-missing").status_code == 403
+
+
+def test_library_retrain_open_in_demo_mode(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+    from unittest.mock import patch
+    from app.core.config import Settings
+    from app.main import create_app
+
+    (tmp_path / "frontend" / "dist").mkdir(parents=True)
+    (tmp_path / "backend" / "models").mkdir(parents=True)
+    (tmp_path / "backend" / "data").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "experiments.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "backend" / "models" / "labels.json").write_text('["archery", "boxing"]', encoding="utf-8")
+    (tmp_path / "backend" / "models" / "best_model.keras").write_bytes(b"dummy_weights")
+    monkeypatch.delenv("DEV_TOKEN", raising=False)
+
+    for dev_token in (None, "", "   "):
+        settings = Settings(
+            _env_file=None,
+            BASE_DIR=tmp_path,
+            MODEL_PATH=Path("backend/models/best_model.keras"),
+            LABELS_PATH=Path("backend/models/labels.json"),
+            DEV_TOKEN=dev_token,
+        )
+        with patch("app.main.load_keras_model") as mock_load:
+            mock_load.return_value = Mock(output_shape=(None, 2))
+            with TestClient(create_app(settings)) as client:
+                resp = client.post("/api/library/retrain", json={"epochs": 1, "activate": False})
+                # Passes require_dev_token (not 403) and reaches validation error for 0 corrections
+                assert resp.status_code == 400
+                assert resp.json()["error"]["code"] == "no_corrections"
+
+
+def test_prune_missing_images_deletes_only_orphans(tmp_path: Path) -> None:
+    from sportsnap_lib.db import prune_missing_images, utc_now_iso
+
+    img_dir = tmp_path / "imgs"
+    img_dir.mkdir()
+    thumbs_dir = tmp_path / "data" / "thumbs"
+    thumbs_dir.mkdir(parents=True)
+    alive_path = img_dir / "alive.jpg"
+    Image.new("RGB", (64, 64), (10, 120, 200)).save(alive_path)
+    missing_path = img_dir / "deleted.jpg"
+
+    conn = init_db(tmp_path / "data" / "library.db")
+    try:
+        now = utc_now_iso()
+        cur = conn.execute(
+            "INSERT INTO images (path, sha1, width, height, added_at, thumb_path) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(alive_path), "alive_sha1", 64, 64, now, str(thumbs_dir / "alive_sha1.jpg")),
+        )
+        alive_id = int(cur.lastrowid)
+        cur = conn.execute(
+            "INSERT INTO images (path, sha1, width, height, added_at, thumb_path) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(missing_path), "missing_sha1", 64, 64, now, str(thumbs_dir / "missing_sha1.jpg")),
+        )
+        missing_id = int(cur.lastrowid)
+        conn.commit()
+
+        deleted = prune_missing_images(conn, tmp_path, thumbs_dir)
+        assert deleted == [missing_id]
+        remaining = [r["id"] for r in conn.execute("SELECT id FROM images").fetchall()]
+        assert remaining == [alive_id]
     finally:
         conn.close()

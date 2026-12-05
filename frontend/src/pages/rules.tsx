@@ -3,12 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  Box,
   CheckCircle2,
   Eye,
   Flag,
   HelpCircle,
   Lightbulb,
+  Link2,
   RotateCcw,
   Scale,
   Search,
@@ -16,9 +16,11 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { SportDiagram } from '../components/sport-diagram'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
+import { SelectField } from '../components/ui/select-field'
 import {
   COMPARE_PRESETS,
   SPORT_RULES,
@@ -37,15 +39,22 @@ export type RulesNavigationTarget =
   | { mode: 'detail'; sportKey: string; nonce: number }
   | { mode: 'compare'; sportA: string; sportB: string; nonce: number }
 
+export type RulesUrlSync =
+  | { mode: 'browse' }
+  | { mode: 'detail'; sportKey: string }
+  | { mode: 'compare'; sportA: string; sportB: string }
+
 type RulesMode = 'browse' | 'detail' | 'compare'
 type DetailInnerTab = 'core' | 'fouls' | 'glossary' | 'quiz'
 
 export function RulesPage({
+  active = true,
   navigationTarget = null,
-  onJumpTo3d,
+  onUrlStateChange,
 }: {
+  active?: boolean
   navigationTarget?: RulesNavigationTarget | null
-  onJumpTo3d?: (sportKey: string) => void
+  onUrlStateChange?: (next: RulesUrlSync) => void
 }) {
   const [mode, setMode] = useState<RulesMode>('browse')
   const [category, setCategory] = useState<SportRuleCategory | 'all'>('all')
@@ -88,21 +97,30 @@ export function RulesPage({
     [category, search],
   )
 
+  function openBrowse() {
+    setMode('browse')
+    onUrlStateChange?.({ mode: 'browse' })
+  }
+
   function openDetail(sportKey: string) {
     const resolved = getSportRule(sportKey)
     if (!resolved) return
     setSelectedKey(resolved.key)
     setDetailTab('core')
     setMode('detail')
+    onUrlStateChange?.({ mode: 'detail', sportKey: resolved.key })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function openCompare(labelA: string, labelB: string) {
     const keyA = resolveSportRuleKey(labelA)
     const keyB = resolveSportRuleKey(labelB)
-    if (getSportRule(keyA)) setCompareA(keyA)
-    if (getSportRule(keyB)) setCompareB(keyB)
+    const resolvedA = getSportRule(keyA)?.key ?? compareA
+    const resolvedB = getSportRule(keyB)?.key ?? compareB
+    setCompareA(resolvedA)
+    setCompareB(resolvedB)
     setMode('compare')
+    onUrlStateChange?.({ mode: 'compare', sportA: resolvedA, sportB: resolvedB })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -114,6 +132,7 @@ export function RulesPage({
 
     return (
       <RuleDetailView
+        active={active}
         sport={sport}
         index={currentIndex}
         total={SPORT_RULES.length}
@@ -134,10 +153,9 @@ export function RulesPage({
             return next
           })
         }}
-        onBack={() => setMode('browse')}
+        onBack={openBrowse}
         onSelectSport={openDetail}
         onCompare={openCompare}
-        onJumpTo3d={onJumpTo3d}
       />
     )
   }
@@ -147,26 +165,52 @@ export function RulesPage({
     const sportB = getSportRule(compareB) ?? SPORT_RULES[1]
     return (
       <RuleCompareView
+        active={active}
         sportA={sportA}
         sportB={sportB}
-        onChangeA={setCompareA}
-        onChangeB={setCompareB}
+        onChangeA={(nextA) => {
+          if (nextA === sportB.key) {
+            setCompareA(nextA)
+            setCompareB(sportA.key)
+            onUrlStateChange?.({ mode: 'compare', sportA: nextA, sportB: sportA.key })
+            return
+          }
+          setCompareA(nextA)
+          onUrlStateChange?.({ mode: 'compare', sportA: nextA, sportB: sportB.key })
+        }}
+        onChangeB={(nextB) => {
+          if (nextB === sportA.key) {
+            setCompareA(sportB.key)
+            setCompareB(nextB)
+            onUrlStateChange?.({ mode: 'compare', sportA: sportB.key, sportB: nextB })
+            return
+          }
+          setCompareB(nextB)
+          onUrlStateChange?.({ mode: 'compare', sportA: sportA.key, sportB: nextB })
+        }}
+        onSwap={() => {
+          setCompareA(sportB.key)
+          setCompareB(sportA.key)
+          onUrlStateChange?.({ mode: 'compare', sportA: sportB.key, sportB: sportA.key })
+        }}
         onSelectPreset={openCompare}
         onOpenDetail={openDetail}
-        onBackToBrowse={() => setMode('browse')}
+        onBackToBrowse={openBrowse}
       />
     )
   }
+
+  const HeadingTag = active ? 'h1' : 'p'
 
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
-            Cẩm nang Luật 20 Môn Thể Thao
-          </h1>
+          <HeadingTag className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
+            Khám phá · Cẩm nang Luật 20 Môn Thể Thao
+          </HeadingTag>
           <p className="mt-1 text-sm text-muted-foreground">
-            Tra cứu nhanh luật thi đấu, cách tính điểm, sơ đồ sân và mẹo phân biệt cho toàn bộ 20 lớp của mô hình AI.
+            Tra cứu nhanh Luật môn thi đấu, cách tính điểm, sơ đồ sân và mẹo phân biệt cho toàn bộ 20 môn thể thao.
           </p>
         </div>
 
@@ -179,7 +223,7 @@ export function RulesPage({
             type="button"
             role="tab"
             aria-selected={true}
-            onClick={() => setMode('browse')}
+            onClick={openBrowse}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs"
           >
             <BookOpen size={14} aria-hidden="true" />
@@ -189,7 +233,7 @@ export function RulesPage({
             type="button"
             role="tab"
             aria-selected={false}
-            onClick={() => setMode('compare')}
+            onClick={() => openCompare(compareA, compareB)}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
           >
             <Scale size={14} aria-hidden="true" />
@@ -207,20 +251,24 @@ export function RulesPage({
               className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <input
-              type="search"
+              type="text"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               aria-label="Tìm kiếm môn thể thao, thuật ngữ hoặc quy tắc"
               placeholder="Tìm tên môn, thuật ngữ hoặc luật (vd: việt vị, 3 điểm, bóng đá, offside, puck…)"
-              className="min-h-11 w-full rounded-xl border border-border bg-background/70 pr-3.5 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-border bg-background/70 pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute top-1/2 right-2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            )}
           </div>
-          {search && (
-            <Button variant="outline" onClick={() => setSearch('')} className="min-h-11 px-3 text-xs">
-              <X size={14} aria-hidden="true" />
-              Xóa tìm
-            </Button>
-          )}
         </div>
 
         <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc theo nhóm môn">
@@ -276,7 +324,7 @@ export function RulesPage({
                 key={sport.key}
                 type="button"
                 onClick={() => openDetail(sport.key)}
-                className="group flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-primary hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="group flex h-full flex-col gap-3 rounded-2xl border border-border bg-card p-5 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-primary hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="flex w-full items-start justify-between gap-2">
                   <span
@@ -290,24 +338,24 @@ export function RulesPage({
                   </span>
                 </div>
 
-                <div>
+                <div className="w-full min-w-0">
                   <h2 className="text-base font-bold tracking-tight text-foreground group-hover:text-primary">
                     {sport.name}
                   </h2>
-                  <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                    {sport.key} · {sport.federation}
+                  <p className="mt-0.5 truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {sport.federation}
                   </p>
                 </div>
 
-                <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
                   {sport.summary}
                 </p>
 
-                <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border/60 pt-3">
-                  <span className="rounded-md bg-lane px-2 py-1 text-[11px] font-medium text-foreground">
+                <div className="mt-auto flex w-full flex-wrap gap-1.5 border-t border-border/60 pt-3">
+                  <span className="max-w-full truncate rounded-md bg-lane px-2 py-1 text-[11px] font-medium text-foreground">
                     {sport.facts.players}
                   </span>
-                  <span className="rounded-md bg-lane px-2 py-1 text-[11px] font-medium text-foreground">
+                  <span className="max-w-full truncate rounded-md bg-lane px-2 py-1 text-[11px] font-medium text-foreground">
                     {sport.facts.duration}
                   </span>
                 </div>
@@ -330,6 +378,7 @@ export function RulesPage({
 }
 
 function RuleDetailView({
+  active = true,
   sport,
   index,
   total,
@@ -343,8 +392,8 @@ function RuleDetailView({
   onBack,
   onSelectSport,
   onCompare,
-  onJumpTo3d,
 }: {
+  active?: boolean
   sport: SportRule
   index: number
   total: number
@@ -358,9 +407,9 @@ function RuleDetailView({
   onBack: () => void
   onSelectSport: (key: string) => void
   onCompare: (keyA: string, keyB: string) => void
-  onJumpTo3d?: (key: string) => void
 }) {
   const answeredCount = sport.quiz.filter((_, qIdx) => quizAnswers[`${sport.key}-${qIdx}`] !== undefined).length
+  const DetailHeadingTag = active ? 'h1' : 'p'
 
   return (
     <div className="space-y-5">
@@ -413,22 +462,13 @@ function RuleDetailView({
                   Liên đoàn: {sport.federation}
                 </span>
               </div>
-              <h1 className="mt-1 font-display text-3xl leading-tight font-bold tracking-wide sm:text-4xl">
+              <DetailHeadingTag className="mt-1 font-display text-3xl leading-tight font-bold tracking-wide sm:text-4xl">
                 {sport.name}
-              </h1>
-              <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
-                Nhãn mô hình AI: {sport.key}
-              </p>
+              </DetailHeadingTag>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {onJumpTo3d && (
-              <Button onClick={() => onJumpTo3d(sport.key)} className="min-h-10 px-3.5 text-xs">
-                <Box size={15} aria-hidden="true" />
-                Xem 3D &amp; Chơi AR
-              </Button>
-            )}
             <Button
               variant="outline"
               onClick={() => onCompare(sport.key, sport.confusedWith[0] ?? 'soccer')}
@@ -436,6 +476,21 @@ function RuleDetailView({
             >
               <Scale size={15} aria-hidden="true" />
               So sánh môn
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(window.location.href)
+                    .then(() => toast.success('Đã sao chép liên kết luật môn!'))
+                    .catch(() => toast.error('Không sao chép được liên kết.'))
+                }
+              }}
+              className="min-h-10 px-3 text-xs"
+              aria-label={`Sao chép liên kết luật môn ${sport.name}`}
+            >
+              <Link2 size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Chia sẻ</span>
             </Button>
           </div>
         </div>
@@ -464,28 +519,28 @@ function RuleDetailView({
           >
             {(
               [
-                { id: 'core', label: 'Luật cốt lõi & Tính điểm', icon: BookOpen },
+                { id: 'core', label: 'Luật & Tính điểm', icon: BookOpen },
                 { id: 'fouls', label: `Lỗi & Phạt (${sport.fouls.length})`, icon: Flag },
-                { id: 'glossary', label: 'Thuật ngữ & Mẹo AI', icon: Lightbulb },
+                { id: 'glossary', label: 'Thuật ngữ & AI', icon: Lightbulb },
                 { id: 'quiz', label: `Quiz nhanh (${sport.quiz.length})`, icon: HelpCircle },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
-              const active = detailTab === id
+              const activeTab = detailTab === id
               return (
                 <button
                   key={id}
                   type="button"
                   role="tab"
-                  aria-selected={active}
+                  aria-selected={activeTab}
                   onClick={() => onChangeDetailTab(id)}
                   className={cn(
-                    'inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors',
-                    active
+                    'inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors',
+                    activeTab
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-border bg-lane/80 text-muted-foreground hover:border-primary/50 hover:text-foreground',
                   )}
                 >
-                  <Icon size={14} aria-hidden="true" />
+                  <Icon size={13} aria-hidden="true" />
                   {label}
                 </button>
               )
@@ -731,29 +786,34 @@ function RuleDetailView({
 }
 
 function RuleCompareView({
+  active = true,
   sportA,
   sportB,
   onChangeA,
   onChangeB,
+  onSwap,
   onSelectPreset,
   onOpenDetail,
   onBackToBrowse,
 }: {
+  active?: boolean
   sportA: SportRule
   sportB: SportRule
   onChangeA: (key: string) => void
   onChangeB: (key: string) => void
+  onSwap: () => void
   onSelectPreset: (a: string, b: string) => void
   onOpenDetail: (key: string) => void
   onBackToBrowse: () => void
 }) {
+  const CompareHeadingTag = active ? 'h1' : 'p'
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
+          <CompareHeadingTag className="font-display text-2xl leading-tight font-bold tracking-tight sm:text-3xl">
             So Sánh Luật 2 Môn Thể Thao
-          </h1>
+          </CompareHeadingTag>
           <p className="mt-1 text-sm text-muted-foreground">
             Đặt hai môn cạnh nhau để phân biệt nhanh đội hình, cách tính điểm và dấu hiệu nhận diện qua ảnh.
           </p>
@@ -812,37 +872,42 @@ function RuleCompareView({
         </div>
 
         <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
-          <select
-            aria-label="Chọn môn thứ nhất"
+          <SelectField
+            ariaLabel="Chọn môn thứ nhất"
             value={sportA.key}
-            onChange={(event) => onChangeA(event.target.value)}
-            className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
+            onChange={onChangeA}
+            options={SPORT_RULES.map((s) => ({
+              value: s.key,
+              label: `${s.icon} ${s.name}`,
+            }))}
+            className="h-11 w-full text-sm font-semibold"
+          />
+
+          <button
+            type="button"
+            onClick={onSwap}
+            title="Hoán đổi hai môn"
+            aria-label="Hoán đổi hai môn đang so sánh"
+            className="mx-auto flex size-10 items-center justify-center rounded-full border border-primary/25 bg-primary-soft font-display text-sm font-bold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
           >
-            {SPORT_RULES.map((s) => (
-              <option key={s.key} value={s.key} className="bg-card text-foreground">
-                {s.icon} {s.name} ({s.key})
-              </option>
-            ))}
-          </select>
+            ⇄
+          </button>
 
-          <span className="mx-auto flex size-10 items-center justify-center rounded-full bg-primary-soft font-display text-base font-bold text-primary">
-            VS
-          </span>
-
-          <select
-            aria-label="Chọn môn thứ hai"
+          <SelectField
+            ariaLabel="Chọn môn thứ hai"
             value={sportB.key}
-            onChange={(event) => onChangeB(event.target.value)}
-            className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground focus:border-primary focus:outline-none"
-          >
-            {SPORT_RULES.map((s) => (
-              <option key={s.key} value={s.key} className="bg-card text-foreground">
-                {s.icon} {s.name} ({s.key})
-              </option>
-            ))}
-          </select>
+            onChange={onChangeB}
+            options={SPORT_RULES.map((s) => ({
+              value: s.key,
+              label: `${s.icon} ${s.name}`,
+            }))}
+            className="h-11 w-full text-sm font-semibold"
+          />
         </div>
 
+        <p className="text-[11px] text-muted-foreground sm:hidden">
+          Vuốt ngang bảng bên dưới để so sánh đầy đủ 2 cột →
+        </p>
         <div className="overflow-x-auto rounded-2xl border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh 2 môn thể thao">
           <table className="w-full min-w-[440px] border-collapse text-left text-xs sm:text-sm">
             <thead>
