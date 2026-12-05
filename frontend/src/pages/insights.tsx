@@ -890,7 +890,7 @@ function preloadGalleryImages(urls: string[], storeRef: { current: HTMLImageElem
   ])
 }
 
-export function InsightsPage({ isDevMode = false }: { isDevMode?: boolean }) {
+export function InsightsPage({ isDevMode = false, reconnectKey = 0 }: { isDevMode?: boolean; reconnectKey?: number }) {
   const [state, setState] = useState<{ data: Insights | null; extended: ExtendedInsights | null; error: string }>({
     data: null,
     extended: null,
@@ -898,6 +898,15 @@ export function InsightsPage({ isDevMode = false }: { isDevMode?: boolean }) {
   })
   const [attempt, setAttempt] = useState(0)
   const preloadedRef = useRef<HTMLImageElement[]>([])
+  const hasErrorRef = useRef(false)
+  hasErrorRef.current = Boolean(state.error)
+
+  useEffect(() => {
+    if (reconnectKey > 0 && hasErrorRef.current) {
+      setState({ data: null, extended: null, error: '' })
+      setAttempt((n) => n + 1)
+    }
+  }, [reconnectKey])
 
   useEffect(() => {
     const controller = new AbortController()
