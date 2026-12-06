@@ -342,7 +342,11 @@ function App() {
               <TriangleAlert size={16} className="shrink-0" aria-hidden="true" />
               {health.status === 'offline'
                 ? 'Chưa kết nối được máy chủ nhận diện AI. Bạn vẫn có thể xem Luật môn và mô hình 3D.'
-                : 'Hệ thống đang sẵn sàng nhưng mô hình AI chưa được nạp — chức năng nhận diện tạm thời chưa hoạt động.'}
+                : health.detail?.reason === 'model_load_failed'
+                  ? 'Hệ thống đang sẵn sàng nhưng không nạp được mô hình AI — hãy cập nhật môi trường backend (pip install -r requirements.txt, cần keras ≥ 3.13.2) và kiểm tra log máy chủ.'
+                  : health.detail?.reason === 'model_missing'
+                    ? 'Hệ thống đang sẵn sàng nhưng chưa tìm thấy tệp mô hình AI — kiểm tra backend/models/best_model.keras và MODEL_PATH trong tệp .env.'
+                    : 'Hệ thống đang sẵn sàng nhưng mô hình AI chưa được nạp — chức năng nhận diện tạm thời chưa hoạt động.'}
             </p>
             <button
               type="button"

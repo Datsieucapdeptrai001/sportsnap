@@ -67,7 +67,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             if not config.MODEL_PATH.is_file() or not config.LABELS_PATH.is_file():
                 application.state.model_reason = "model_missing"
-                logger.warning("Model or labels file is missing; health endpoint remains available.")
+                logger.warning(
+                    "Model or labels file is missing (MODEL_PATH=%s, LABELS_PATH=%s); "
+                    "health endpoint remains available.",
+                    config.MODEL_PATH,
+                    config.LABELS_PATH,
+                )
             else:
                 labels = TypeAdapter(list[str]).validate_python(
                     json.loads(config.LABELS_PATH.read_text(encoding="utf-8")), strict=True
@@ -87,7 +92,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception:
             # Failed imports, unreadable files and invalid models must not prevent startup.
             application.state.model_reason = "model_load_failed"
-            logger.exception("Model loading failed; health endpoint remains available.")
+            logger.exception(
+                "Model loading failed for %s (ensure backend/.venv has tensorflow==2.20.0 and keras>=3.13.2); "
+                "health endpoint remains available.",
+                config.MODEL_PATH,
+            )
         application.state.bulk_jobs = BulkJobStore(
             config, application.state.model, application.state.labels, application.state.model_lock,
         )
