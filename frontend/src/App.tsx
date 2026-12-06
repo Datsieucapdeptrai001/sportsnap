@@ -111,6 +111,8 @@ function App() {
   const [theme, setTheme] = useState<ThemeMode>(readTheme)
   const [health, setHealth] = useState<{ status: 'checking' | 'ok' | 'degraded' | 'offline'; detail?: HealthResponse }>({ status: 'checking' })
   const [healthAttempt, setHealthAttempt] = useState(0)
+  const [reconnectKey, setReconnectKey] = useState(0)
+  const wasOfflineRef = useRef(false)
   const [models, setModels] = useState<ModelInfo[]>([])
   const [activeModelId, setActiveModelId] = useState<string | null>(null)
   const [loadingModels, setLoadingModels] = useState(true)
@@ -208,12 +210,28 @@ function App() {
       .then((res) => {
         if (controller.signal.aborted) return
         setHealth(res.model_loaded ? { status: 'ok', detail: res } : { status: 'degraded', detail: res })
+        if (wasOfflineRef.current) {
+          wasOfflineRef.current = false
+          setModelsAttempt((prev) => prev + 1)
+          setReconnectKey((prev) => prev + 1)
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setHealth({ status: 'offline' })
+        if (!controller.signal.aborted) {
+          wasOfflineRef.current = true
+          setHealth({ status: 'offline' })
+        }
       })
     return () => controller.abort()
   }, [healthAttempt])
+
+  useEffect(() => {
+    if (health.status !== 'offline') return
+    const timer = window.setTimeout(() => {
+      setHealthAttempt((v) => v + 1)
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [health.status, healthAttempt])
 
   useEffect(() => {
     const root = document.documentElement
@@ -331,6 +349,8 @@ function App() {
               onClick={() => {
                 setHealth({ status: 'checking' })
                 setHealthAttempt((v) => v + 1)
+                setModelsAttempt((v) => v + 1)
+                setReconnectKey((v) => v + 1)
               }}
               className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-warning-line bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary"
             >
@@ -425,7 +445,7 @@ function App() {
 
         {!gameExperience && activeTab === 'insights' && (
           <Suspense fallback={<PageLoadingFallback label="Đang tải Thống kê thực nghiệm…" />}>
-            <InsightsPage isDevMode={isDevMode} />
+            <InsightsPage isDevMode={isDevMode} reconnectKey={reconnectKey} />
           </Suspense>
         )}
 
