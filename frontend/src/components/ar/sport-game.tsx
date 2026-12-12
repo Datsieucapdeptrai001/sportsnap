@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, RotateCcw, Shuffle, Sparkles, SwitchCamera, Trophy, Volume2, VolumeX } from 'lucide-react'
+import { Shuffle } from 'lucide-react'
+import { GameHud } from './game-hud'
 import {
   RALLY_ATTEMPTS,
   SHOOT_ATTEMPTS,
@@ -870,87 +871,51 @@ function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name
       : `Lượt còn: ${hud.left}`
 
   return (
-    <div
-      data-game-stage="true"
-      className="relative flex h-[min(68svh,34rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-[#1e3a34] via-[#132926] to-[#0f172a] text-white select-none"
-    >
-      <video ref={videoRef} playsInline muted autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`} />
-      {camera.active && <div className="absolute inset-0 bg-black/25" aria-hidden="true" />}
-      <canvas ref={canvasRef} className="absolute inset-0 size-full touch-none" aria-label={`Trò chơi AR: ${cfg.title}`} role="img" />
+    <div data-game-stage="true" className="@container w-full overflow-hidden rounded-2xl border border-border select-none">
+      <GameHud
+        score={hud.score} best={hud.best} streak={hud.streak}
+        counter={hud.phase === 'playing' ? counterText : undefined}
+        soundOn={soundOn} onToggleSound={toggleSound}
+        camera={camera} onReplay={start}
+      />
+      <div className="relative flex h-[min(58svh,28rem)] min-h-[400px] w-full flex-col overflow-hidden bg-gradient-to-b from-[#1e3a34] via-[#132926] to-[#0f172a] text-white">
+        <video ref={videoRef} playsInline muted autoPlay
+          className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'pointer-events-none opacity-0'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`} />
+        {camera.active && <div className="absolute inset-0 bg-black/25" aria-hidden="true" />}
+        <canvas ref={canvasRef} className="absolute inset-0 size-full touch-none" aria-label={`Trò chơi AR: ${cfg.title}`} role="img" />
 
-      <div className="relative z-30 flex flex-wrap items-start justify-between gap-2 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent p-3">
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
-            <Trophy size={16} aria-hidden="true" /><span className="text-sm">Điểm:</span><span className="text-lg tabular-nums">{hud.score}</span>
+        {hud.phase === 'playing' && hud.message && (
+          <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-center">
+            <div role="status" className="rounded-xl border border-white/20 bg-black/80 px-3 py-1 text-center text-[11px] font-medium text-amber-300 shadow-lg">{hud.message}</div>
           </div>
-          {hud.best > 0 && (
-            <div className="rounded-lg border border-white/20 bg-slate-950/80 px-2.5 py-1 text-xs text-white/90 tabular-nums shadow-sm backdrop-blur-sm">
-              Kỷ lục máy này: {hud.best}
-            </div>
-          )}
-          {hud.streak > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-amber-300 shadow-sm backdrop-blur-sm">
-              <Sparkles size={14} aria-hidden="true" /><span>Chuỗi: {hud.streak}🔥</span>
-            </div>
-          )}
-        </div>
-        <div data-game-hud="true" className="flex max-w-full items-start gap-1 sm:gap-2">
-          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={toggleSound}
-            aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}>
-            {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            <span className="text-[10px] leading-none font-medium">Âm thanh</span>
-          </Button>
-          <Button variant="ghost" data-hud-round="true" onClick={camera.toggle} aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-            className={`h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border px-1.5 py-1.5 sm:px-2.5 shadow-sm backdrop-blur-sm ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}>
-            <Camera size={15} />
-            <span className="text-[10px] leading-none font-medium">Camera</span>
-          </Button>
-          <Button variant="ghost" data-hud-round="true" disabled={!camera.active} onClick={camera.flip} aria-label="Đổi camera trước/sau"
-            className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50">
-            <SwitchCamera size={15} />
-            <span className="text-[10px] leading-none font-medium">Đổi cam</span>
-          </Button>
-          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={start} aria-label="Chơi lại">
-            <RotateCcw size={15} />
-            <span className="text-[10px] leading-none font-medium">Chơi lại</span>
-          </Button>
-        </div>
-      </div>
+        )}
 
-      {hud.phase === 'playing' && (
-        <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex flex-wrap items-center justify-center gap-1.5 px-3">
-          <div className="rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums">{counterText}</div>
-          {hud.message && <div role="status" className="rounded-full border border-white/20 bg-black/80 px-3 py-0.5 text-center text-[11px] font-medium text-amber-300 shadow-lg">{hud.message}</div>}
-        </div>
-      )}
-
-      {camera.error && <p role="alert" className="absolute inset-x-2 bottom-2 z-30 rounded-xl bg-black/85 p-2 text-center text-xs text-white">{camera.error}</p>}
-      {hud.phase !== 'playing' && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/60 p-6 text-center">
-          <div className="text-6xl" aria-hidden="true">{hud.phase === 'over' ? (hud.result === 'lose' ? '😤' : '🏆') : cfg.icon}</div>
-          <h3 className="text-2xl font-bold">
-            {hud.phase === 'ready' ? cfg.title : hud.result === 'win' ? 'Chiến thắng!' : hud.result === 'lose' ? 'Thua rồi, thử lại nhé!' : 'Hết lượt!'}
-          </h3>
-          {hud.phase === 'over' && <p className="text-lg tabular-nums">Điểm: <b>{hud.score}</b> · Kỷ lục: <b>{hud.best}</b></p>}
-          <p className="max-w-xs text-sm text-white/80">{cfg.hint}</p>
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-            <Button className="min-h-11 px-7 text-sm font-semibold sm:text-base" onClick={start}>
-              {hud.phase === 'ready' ? 'Bắt đầu' : 'Chơi lại'}
-            </Button>
-            {hud.phase === 'over' && onTryAnotherSport && (
-              <Button
-                variant="outline"
-                onClick={onTryAnotherSport}
-                className="min-h-11 border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
-              >
-                <Shuffle size={15} aria-hidden="true" />Chơi môn khác
+        {camera.error && <p role="alert" className="absolute inset-x-2 bottom-2 z-30 rounded-xl bg-black/85 p-2 text-center text-xs text-white">{camera.error}</p>}
+        {hud.phase !== 'playing' && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-black/60 p-4 text-center">
+            <div className="text-6xl" aria-hidden="true">{hud.phase === 'over' ? (hud.result === 'lose' ? '😤' : '🏆') : cfg.icon}</div>
+            <h3 className="text-2xl font-bold">
+              {hud.phase === 'ready' ? cfg.title : hud.result === 'win' ? 'Chiến thắng!' : hud.result === 'lose' ? 'Thua rồi, thử lại nhé!' : 'Hết lượt!'}
+            </h3>
+            {hud.phase === 'over' && <p className="text-lg tabular-nums">Điểm: <b>{hud.score}</b> · Kỷ lục: <b>{hud.best}</b></p>}
+            <p className="max-w-xs text-sm text-white/80">{cfg.hint}</p>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              <Button className="min-h-11 px-7 text-sm font-semibold sm:text-base" onClick={start}>
+                {hud.phase === 'ready' ? 'Bắt đầu' : 'Chơi lại'}
               </Button>
-            )}
+              {hud.phase === 'over' && onTryAnotherSport && (
+                <Button
+                  variant="outline"
+                  onClick={onTryAnotherSport}
+                  className="min-h-11 border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
+                >
+                  <Shuffle size={15} aria-hidden="true" />Chơi môn khác
+                </Button>
+              )}
+            </div>
           </div>
-
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

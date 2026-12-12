@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { Camera, RotateCcw, SwitchCamera, Volume2, VolumeX, Sparkles, Trophy, X } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
+import { GameHud } from './game-hud'
 import {
   BASKETBALL_GRAVITY,
   BASKETBALL_RIM,
@@ -693,142 +694,68 @@ export function BasketballGame({ onClose }: BasketballGameProps) {
   }
 
   return (
-    <div
-      data-game-stage="true"
-      className="relative flex h-[min(68svh,34rem)] min-h-[420px] w-full flex-col overflow-hidden rounded-2xl border border-border bg-gradient-to-b from-[#e4f2ec] via-[#eef3f6] to-[#d5e8df] text-slate-900 select-none dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/70 dark:text-white"
-    >
-      {/* Background Live Camera Video */}
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'opacity-0 pointer-events-none'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`}
+    <div data-game-stage="true" className="@container w-full overflow-hidden rounded-2xl border border-border select-none">
+      <GameHud
+        score={score} best={highScore} streak={streak}
+        soundOn={soundEnabled} onToggleSound={() => setSoundEnabled((enabled) => !enabled)}
+        camera={camera} onReplay={resetGame} onClose={onClose}
       />
+      <div className="relative flex h-[min(58svh,28rem)] min-h-[400px] w-full flex-col overflow-hidden bg-gradient-to-b from-[#e4f2ec] via-[#eef3f6] to-[#d5e8df] text-slate-900 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/70 dark:text-white">
+        {/* Background Live Camera Video */}
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${camera.active ? 'opacity-100' : 'opacity-0 pointer-events-none'} ${camera.facingMode === 'user' ? '-scale-x-100' : ''}`}
+        />
 
-      {/* Camera Live Indicator */}
-      {camera.active && (
-        <div className="pointer-events-none absolute top-20 left-3 z-10 flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
-          <span className="size-2 rounded-full bg-white animate-pulse" />
-          <span>Camera AR Phòng Thật</span>
-        </div>
-      )}
-
-      {/* 3D WebGL Canvas Container */}
-      <div ref={containerRef} className="absolute inset-0 size-full cursor-grab active:cursor-grabbing touch-none" />
-
-      {/* WebGL Recovery Overlay */}
-      {webglError && (
-        <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center text-white">
-          <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
-          <Button
-            variant="outline"
-            className="min-h-11 border-white/30 bg-white/10 text-white hover:bg-white/20"
-            onClick={() => {
-              setWebglError(null)
-              setRenderAttempt((n) => n + 1)
-            }}
-          >
-            <RotateCcw size={16} aria-hidden="true" />Tải lại sân 3D
-          </Button>
-        </div>
-      )}
-
-      {/* Top HUD: Score & Labeled Controls */}
-      <div className="relative z-10 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-900/75 via-slate-900/35 to-transparent p-3 text-white">
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
-            <Trophy size={16} />
-            <span className="text-sm">Điểm:</span>
-            <span className="text-lg tabular-nums">{score}</span>
+        {/* Camera Live Indicator */}
+        {camera.active && (
+          <div className="pointer-events-none absolute top-14 left-3 z-10 flex items-center gap-1.5 rounded-full bg-emerald-600/95 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
+            <span className="size-2 rounded-full bg-white animate-pulse" />
+            <span>Camera AR Phòng Thật</span>
           </div>
-
-          {streak > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-slate-950/85 px-2.5 py-1 text-xs font-semibold text-amber-300 shadow-sm backdrop-blur-sm">
-              <Sparkles size={14} />
-              <span>Chuỗi: {streak}🔥</span>
-            </div>
-          )}
-        </div>
-
-        <div data-game-hud="true" className="flex items-start gap-2">
-          <Button
-            variant="ghost"
-            data-hud-round="true"
-            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
-            onClick={() => setSoundEnabled(!soundEnabled)}
-            aria-label={soundEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
-          >
-            {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            <span className="text-[10px] leading-none font-medium">Âm thanh</span>
-          </Button>
-
-          <Button
-            variant="ghost"
-            data-hud-round="true"
-            className={`h-auto min-h-11 flex-col gap-0.5 rounded-full border px-2.5 py-1.5 shadow-sm backdrop-blur-sm transition-colors ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}
-            onClick={camera.toggle}
-            aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-          >
-            <Camera size={15} />
-            <span className="text-[10px] leading-none font-medium">Camera</span>
-          </Button>
-
-          <Button
-            variant="ghost"
-            data-hud-round="true"
-            disabled={!camera.active}
-            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50"
-            onClick={camera.flip}
-            aria-label="Đổi camera trước/sau"
-          >
-            <SwitchCamera size={15} />
-            <span className="text-[10px] leading-none font-medium">Đổi cam</span>
-          </Button>
-
-          <Button
-            variant="ghost"
-            data-hud-round="true"
-            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
-            onClick={resetGame}
-            aria-label="Chơi lại"
-          >
-            <RotateCcw size={15} />
-            <span className="text-[10px] leading-none font-medium">Chơi lại</span>
-          </Button>
-
-          {onClose && (
-            <Button
-              variant="ghost"
-              className="size-11 min-h-11 rounded-full border border-white/20 bg-slate-950/75 p-0 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900"
-              onClick={onClose}
-              aria-label="Đóng"
-              title="Đóng trò chơi"
-            >
-              <X size={16} />
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Feedback Banner placed at TOP so it never overlaps the basketball */}
-      {feedback && (
-        <div className="pointer-events-none absolute inset-x-0 top-18 z-10 flex justify-center px-4">
-          <div role="status" className="rounded-full border border-white/25 bg-slate-950/85 px-4 py-1.5 text-center text-xs font-semibold text-amber-300 shadow-lg backdrop-blur-md">
-            {feedback}
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Hint */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mt-auto flex flex-col items-center justify-center text-center">
-        <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1 text-[11px] text-white/95 backdrop-blur-sm">
-          <span>👆 Vuốt từ quả bóng thẳng lên rổ để ném</span>
-          {highScore > 0 && <span className="text-amber-300">· Kỷ lục máy này: {highScore}</span>}
-        </div>
-        {camera.error && (
-          <p className="mt-1 text-[10px] text-rose-700 dark:text-rose-300">{camera.error}</p>
         )}
+
+        {/* 3D WebGL Canvas Container */}
+        <div ref={containerRef} className="absolute inset-0 size-full cursor-grab active:cursor-grabbing touch-none" />
+
+        {/* WebGL Recovery Overlay */}
+        {webglError && (
+          <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center text-white">
+            <p className="max-w-xs text-sm text-amber-300">{webglError}</p>
+            <Button
+              variant="outline"
+              className="min-h-11 border-white/30 bg-white/10 text-white hover:bg-white/20"
+              onClick={() => {
+                setWebglError(null)
+                setRenderAttempt((n) => n + 1)
+              }}
+            >
+              <RotateCcw size={16} aria-hidden="true" />Tải lại sân 3D
+            </Button>
+          </div>
+        )}
+
+        {/* Feedback Banner placed at TOP so it never overlaps the basketball */}
+        {feedback && (
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4">
+            <div role="status" className="rounded-full border border-white/25 bg-slate-950/85 px-4 py-1.5 text-center text-xs font-semibold text-amber-300 shadow-lg backdrop-blur-md">
+              {feedback}
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Hint */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 mt-auto flex flex-col items-center justify-center text-center">
+          <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/80 px-3 py-1 text-[11px] text-white/95 backdrop-blur-sm">
+            <span>👆 Vuốt từ quả bóng thẳng lên rổ để ném</span>
+          </div>
+          {camera.error && (
+            <p className="mt-1 text-[10px] text-rose-700 dark:text-rose-300">{camera.error}</p>
+          )}
+        </div>
       </div>
     </div>
   )

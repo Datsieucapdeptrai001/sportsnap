@@ -49,6 +49,46 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     expect(errors, `Unexpected errors occurred: ${errors.join('; ')}`).toEqual([])
   })
 
+  test('mobile controls stay reachable and counters clear the controls before any auto-scroll', async ({ page }) => {
+    test.setTimeout(90000)
+    await page.setViewportSize({ width: 360, height: 800 })
+    const { setLabel } = await setupMockApi(page)
+    await page.goto('/?e2e=1')
+    const stage = page.locator('[data-game-stage]')
+    for (const label of ['basketball', 'soccer', 'high jump', 'swimming']) {
+      await test.step(label, async () => {
+        setLabel(label)
+        await openGamePage(page, label)
+        await startGame(page)
+        await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
+        // Only scroll the stage vertically. Clicking a clipped button can reveal it and mask the bug.
+        await stage.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+        const controls = stage.locator('[data-game-hud] button')
+        await expect(controls).toHaveCount(4)
+        const bounds = await stage.boundingBox()
+        for (const button of await controls.all()) {
+          const box = await button.boundingBox()
+          expect(box!.width).toBeGreaterThanOrEqual(44)
+          expect(box!.height).toBeGreaterThanOrEqual(44)
+          expect(box!.x).toBeGreaterThanOrEqual(bounds!.x)
+          expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width)
+          expect(await button.evaluate(el => {
+            const r = el.getBoundingClientRect()
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          })).toBe(true)
+        }
+        if (label === 'high jump' || label === 'swimming') {
+          const counter = stage.locator('[data-game-counter]')
+          await expect(counter).toContainText(label === 'high jump' ? 'Lượt còn' : '⏱')
+          const rect = await counter.boundingBox()
+          const bar = await stage.locator('[data-game-hud]').boundingBox()
+          expect(rect!.y + rect!.height).toBeLessThanOrEqual(bar!.y)
+        }
+        await page.getByRole('button', { name: 'Quay lại kết quả' }).click()
+      })
+    }
+  })
+
   // -------------------------------------------------------------------------
   // 1. Basketball & Soccer (Dedicated Three.js 3D AR Games + >=44px HUD)
   // -------------------------------------------------------------------------
