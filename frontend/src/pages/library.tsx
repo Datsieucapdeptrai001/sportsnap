@@ -114,7 +114,7 @@ export function LibraryPage({
   const [expandedQuery, setExpandedQuery] = useState('')
   const [showLowSimilarity, setShowLowSimilarity] = useState(false)
 
-  const [lightboxItem, setLightboxItem] = useState<LibraryLightboxItem | null>(null)
+  const [lightboxItem, setCurrentImage] = useState<LibraryLightboxItem | null>(null)
   const [camOpen, setCamOpen] = useState(false)
   const [camLoading, setCamLoading] = useState(false)
   const [camError, setCamError] = useState('')
@@ -129,14 +129,17 @@ export function LibraryPage({
   const searchRequestKey = JSON.stringify([debouncedQuery, filterLabel, filterStatus, searchTrigger])
   const searching = manualSearching || (active && subTab === 'search' && resolvedSearchKey !== searchRequestKey)
 
-  useEffect(() => {
+  useEffect(() => () => camAbortRef.current?.abort(), [])
+
+  const setLightboxItem = useCallback((item: LibraryLightboxItem | null) => {
     camAbortRef.current?.abort()
+    setCurrentImage(item)
     setCamOpen(false)
     setCamLoading(false)
     setCamError('')
     setCamResult(null)
     setCamOpacity(100)
-  }, [lightboxItem?.thumb_url, lightboxItem?.image_id])
+  }, [])
 
   useEffect(() => {
     if (!lightboxItem) return
@@ -148,7 +151,7 @@ export function LibraryPage({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [lightboxItem])
+  }, [lightboxItem, setLightboxItem])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -189,15 +192,6 @@ export function LibraryPage({
       setManualSearching(false)
     }
   }, [filterLabel, filterStatus, query, searchTrigger])
-
-  const loadDedup = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await getLibraryDedupGroups(signal)
-      if (!signal?.aborted) setDupGroups(res.groups)
-    } catch (error) {
-      if (!signal?.aborted) toast.error(error instanceof Error ? error.message : 'Không tải được nhóm trùng.')
-    }
-  }, [])
 
   useEffect(() => {
     if (!active) return
@@ -241,9 +235,13 @@ export function LibraryPage({
   useEffect(() => {
     if (!active || subTab !== 'dedup') return
     const controller = new AbortController()
-    void loadDedup(controller.signal)
+    getLibraryDedupGroups(controller.signal)
+      .then((res) => { if (!controller.signal.aborted) setDupGroups(res.groups) })
+      .catch((error) => {
+        if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : 'Không tải được nhóm trùng.')
+      })
     return () => controller.abort()
-  }, [active, subTab, loadDedup])
+  }, [active, subTab])
 
   useEffect(() => {
     if (!activeJob || activeJob.state === 'done' || activeJob.state === 'error') return
@@ -310,7 +308,7 @@ export function LibraryPage({
     try {
       const summary = await runLibraryDedup()
       setDedupSummary(summary)
-      await loadDedup()
+      setDupGroups((await getLibraryDedupGroups()).groups)
       await refreshStats()
       toast.success(`Tìm thấy ${summary.num_groups} nhóm trùng (giảm ${formatPct(summary.reduction_rate)} ảnh).`)
     } catch (error) {

@@ -879,7 +879,7 @@ function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name
       {camera.active && <div className="absolute inset-0 bg-black/25" aria-hidden="true" />}
       <canvas ref={canvasRef} className="absolute inset-0 size-full touch-none" aria-label={`Trò chơi AR: ${cfg.title}`} role="img" />
 
-      <div className="relative z-10 flex items-start justify-between gap-2 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent p-3">
+      <div className="relative z-30 flex flex-wrap items-start justify-between gap-2 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent p-3">
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <div className="flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-slate-950/85 px-3 py-1 font-bold text-emerald-300 shadow-sm backdrop-blur-sm">
             <Trophy size={16} aria-hidden="true" /><span className="text-sm">Điểm:</span><span className="text-lg tabular-nums">{hud.score}</span>
@@ -895,23 +895,23 @@ function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name
             </div>
           )}
         </div>
-        <div data-game-hud="true" className="flex items-start gap-2">
-          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={toggleSound}
+        <div data-game-hud="true" className="flex max-w-full items-start gap-1 sm:gap-2">
+          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={toggleSound}
             aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}>
             {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
             <span className="text-[10px] leading-none font-medium">Âm thanh</span>
           </Button>
           <Button variant="ghost" data-hud-round="true" onClick={camera.toggle} aria-label={camera.active ? 'Tắt camera thực tế' : 'Bật camera thực tế'}
-            className={`h-auto min-h-11 flex-col gap-0.5 rounded-full border px-2.5 py-1.5 shadow-sm backdrop-blur-sm ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}>
+            className={`h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border px-1.5 py-1.5 sm:px-2.5 shadow-sm backdrop-blur-sm ${camera.active ? 'border-emerald-300/60 bg-emerald-600 text-white hover:bg-emerald-500' : 'border-white/25 bg-slate-950/80 text-white hover:bg-slate-900'}`}>
             <Camera size={15} />
             <span className="text-[10px] leading-none font-medium">Camera</span>
           </Button>
           <Button variant="ghost" data-hud-round="true" disabled={!camera.active} onClick={camera.flip} aria-label="Đổi camera trước/sau"
-            className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50">
+            className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900 disabled:opacity-50">
             <SwitchCamera size={15} />
             <span className="text-[10px] leading-none font-medium">Đổi cam</span>
           </Button>
-          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={start} aria-label="Chơi lại">
+          <Button variant="ghost" data-hud-round="true" className="h-auto min-h-11 min-w-11 flex-col gap-0.5 rounded-full border border-white/25 bg-slate-950/80 px-1.5 py-1.5 sm:px-2.5 text-white shadow-sm backdrop-blur-sm hover:bg-slate-900" onClick={start} aria-label="Chơi lại">
             <RotateCcw size={15} />
             <span className="text-[10px] leading-none font-medium">Chơi lại</span>
           </Button>
@@ -925,6 +925,7 @@ function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name
         </div>
       )}
 
+      {camera.error && <p role="alert" className="absolute inset-x-2 bottom-2 z-30 rounded-xl bg-black/85 p-2 text-center text-xs text-white">{camera.error}</p>}
       {hud.phase !== 'playing' && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/60 p-6 text-center">
           <div className="text-6xl" aria-hidden="true">{hud.phase === 'over' ? (hud.result === 'lose' ? '😤' : '🏆') : cfg.icon}</div>
@@ -947,7 +948,7 @@ function GameView({ cfg, name, onTryAnotherSport }: { cfg: SportGameConfig; name
               </Button>
             )}
           </div>
-          {camera.error && <p className="text-[11px] text-rose-300">{camera.error}</p>}
+
         </div>
       )}
     </div>

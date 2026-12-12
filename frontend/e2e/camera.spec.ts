@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test'
 import {
-  AR_TRIGGER_SELECTOR,
-  openArDialog,
+  openGamePage,
   setupCameraTracking,
   setupMockApi,
   recordReportEntry,
@@ -18,17 +17,18 @@ test.describe('Interactive AR Camera Lifecycle', () => {
   test('camera 1: fake camera opens with readyState and videoWidth', async ({ page }) => {
     await setupMockApi(page, 'golf')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'golf')
+    await openGamePage(page, 'golf')
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     await expect.poll(async () => {
       return await page.evaluate(() => {
-        const video = document.querySelector('dialog[open] video') as HTMLVideoElement | null
+        const video = document.querySelector('main video') as HTMLVideoElement | null
         return Boolean(video && video.readyState >= 2 && video.videoWidth > 0)
       })
     }, { timeout: 6000 }).toBe(true)
 
     const measured = await page.evaluate(() => {
-      const video = document.querySelector('dialog[open] video') as HTMLVideoElement
+      const video = document.querySelector('main video') as HTMLVideoElement
       return {
         readyState: video.readyState,
         videoWidth: video.videoWidth,
@@ -45,21 +45,22 @@ test.describe('Interactive AR Camera Lifecycle', () => {
   })
 
   // -------------------------------------------------------------------------
-  // K2.2: Closing dialog releases all camera tracks
+  // K2.2: Leaving game releases all camera tracks
   // -------------------------------------------------------------------------
-  test('camera 2: closing dialog stops and releases all tracks', async ({ page }) => {
+  test('camera 2: leaving game stops and releases all tracks', async ({ page }) => {
     await setupMockApi(page, 'archery')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'archery')
+    await openGamePage(page, 'archery')
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     // Wait for camera to be active
     await page.waitForTimeout(1000)
 
-    // Close the dialog
-    const closeBtn = page.locator('dialog[open] button[aria-label="Đóng trình xem AR"]').first()
+    // Leave the game
+    const closeBtn = page.locator('main button:has-text("Quay lại kết quả")').first()
     await closeBtn.click()
 
-    await expect(page.locator('dialog[open]')).toHaveCount(0)
+    await expect(page.locator('main canvas')).toHaveCount(0)
 
     // Wait 500ms and verify all tracks ended
     await page.waitForTimeout(600)
@@ -73,7 +74,7 @@ test.describe('Interactive AR Camera Lifecycle', () => {
 
     await recordReportEntry({
       sport: 'archery',
-      scenario: 'K2.2 Closing dialog releases camera tracks',
+      scenario: 'K2.2 Leaving game releases camera tracks',
       measured: { allEnded },
       passed: allEnded,
     })
@@ -85,14 +86,15 @@ test.describe('Interactive AR Camera Lifecycle', () => {
   test('camera 3: toggling camera preserves game state and score', async ({ page }) => {
     await setupMockApi(page, 'basketball')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'basketball')
+    await openGamePage(page, 'basketball')
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     // Read initial score
     const snapBefore = await page.evaluate(() => window.__SPORTSNAP_AR__?.())
     expect(snapBefore?.phase).toBe('playing')
 
     // Click toggle camera button to off
-    const camToggle = page.locator('dialog[open] button[aria-label="Tắt camera thực tế"], dialog[open] button[aria-label="Bật camera thực tế"]').first()
+    const camToggle = page.locator('main button[aria-label="Tắt camera thực tế"], main button[aria-label="Bật camera thực tế"]').first()
     await camToggle.click()
     await page.waitForTimeout(300)
 
@@ -119,11 +121,13 @@ test.describe('Interactive AR Camera Lifecycle', () => {
     await setupMockApi(page, 'hockey')
 
     // Subtest 5a: 1 transient failure -> recovers on retry
-    await page.addInitScript(() => {
+    await page.goto('/?e2e=1')
+    await page.evaluate(() => {
+      window.__gumCalls = 0
       window.__gumFailures = ['NotReadableError']
     })
-    await page.goto('/?e2e=1')
-    await openArDialog(page, 'hockey')
+    await openGamePage(page, 'hockey')
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     await expect.poll(async () => {
       return await page.evaluate(() => window.__gumCalls)
@@ -132,13 +136,13 @@ test.describe('Interactive AR Camera Lifecycle', () => {
     // Verify video recovers and runs
     await expect.poll(async () => {
       return await page.evaluate(() => {
-        const v = document.querySelector('dialog[open] video') as HTMLVideoElement | null
+        const v = document.querySelector('main video') as HTMLVideoElement | null
         return Boolean(v && v.readyState >= 2)
       })
     }, { timeout: 4000 }).toBe(true)
 
     // Subtest 5b: 2 failures -> exhausts retry and shows error
-    const closeBtn = page.locator('dialog[open] button[aria-label="Đóng trình xem AR"]').first()
+    const closeBtn = page.locator('main button:has-text("Quay lại kết quả")').first()
     await closeBtn.click()
     await page.waitForTimeout(600)
 
@@ -147,14 +151,15 @@ test.describe('Interactive AR Camera Lifecycle', () => {
       window.__gumFailures = ['NotReadableError', 'NotReadableError']
     })
 
-    const openBtn = page.locator(AR_TRIGGER_SELECTOR).first()
+    const openBtn = page.getByRole('button', { name: 'Xem luật / Trải nghiệm 3D' })
     await openBtn.click()
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     await expect.poll(async () => {
       return await page.evaluate(() => window.__gumCalls)
     }, { timeout: 4000 }).toBe(2)
 
-    const errorMsg = page.locator('dialog[open]').getByText('Không mở được camera. Bạn vẫn chơi được ở chế độ nền ảo.')
+    const errorMsg = page.locator('main').getByText('Không mở được camera. Bạn vẫn chơi được ở chế độ nền ảo.')
     await expect(errorMsg).toBeVisible()
 
     await recordReportEntry({
@@ -169,35 +174,31 @@ test.describe('Interactive AR Camera Lifecycle', () => {
   // K2.6: Seamless handoff between Scan screen and AR Dialog
   // -------------------------------------------------------------------------
   test('camera 6: camera handoff Scan -> Dialog -> Scan with no collision', async ({ page }) => {
-    const { setLabel } = await setupMockApi(page, 'football')
+    await setupMockApi(page, 'tennis')
     await page.goto('/?e2e=1')
-
-    // Wait for camera on scan screen to be active
-    await expect.poll(async () => {
-      return await page.evaluate(() => {
-        const v = document.querySelector('video')
-        return Boolean(v && v.readyState >= 2 && (window.__tracks || []).some((t) => t.readyState === 'live'))
-      })
-    }, { timeout: 6000 }).toBe(true)
-
-    const initialTracksCount = await page.evaluate(() => (window.__tracks || []).length)
-    expect(initialTracksCount).toBeGreaterThanOrEqual(1)
-
-    // Trigger image recognition to show prediction card
-    setLabel('football')
-    const fileInput = page.locator('#scan-image')
-    await fileInput.setInputFiles({
-      name: 'football.jpg',
-      mimeType: 'image/jpeg',
-      buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48, 0x00, 0x48, 0x00, 0x00, 0xff, 0xd9]),
-    })
-
-    const openArBtn = page.locator(AR_TRIGGER_SELECTOR).first()
-    await openArBtn.waitFor({ state: 'visible', timeout: 5000 })
-    await openArBtn.click()
-
-    // Dialog opens. The previous scan tracks must have ended before or when dialog camera acquires stream
+    const toggle = page.getByRole('switch', { name: 'Tự hiện AR sau khi quét' })
+    await expect(toggle).toBeChecked()
+    await page.getByRole('button', { name: 'Quét đa khung hình' }).click()
+    const overlay = page.locator('[aria-label="Mô hình 3D trên camera"]')
+    await expect(overlay.locator('model-viewer')).toHaveJSProperty('loaded', true, { timeout: 15000 })
+    const calls = await page.evaluate(() => window.__gumCalls)
+    const download = page.waitForEvent('download')
+    await overlay.getByRole('button', { name: 'Chụp ảnh AR' }).click()
+    expect((await download).suggestedFilename()).toBe('sportsnap-ar-tennis.png')
+    await overlay.getByRole('button', { name: 'Tắt lớp 3D trên camera' }).click()
+    await expect(overlay).toHaveCount(0)
+    await expect(page.locator('section[aria-label="Kết quả nhận diện"]')).toBeVisible()
+    await toggle.uncheck()
+    await toggle.check()
+    await expect(overlay).toBeVisible()
+    await overlay.getByRole('button', { name: 'Quét lại' }).click()
+    await expect(overlay).toHaveCount(0)
+    await expect(overlay.locator('model-viewer')).toHaveJSProperty('loaded', true, { timeout: 12000 })
+    expect(await page.evaluate(() => window.__gumCalls)).toBe(calls)
+    await overlay.getByRole('button', { name: 'Mini-game' }).click()
     await expect(page.locator('dialog[open]')).toBeVisible()
+    expect(await page.evaluate(() => window.__tracks.every(t => t.readyState === 'ended'))).toBe(true)
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     // Wait for dialog camera to be active
     await expect.poll(async () => {
@@ -212,10 +213,6 @@ test.describe('Interactive AR Camera Lifecycle', () => {
     await closeBtn.click()
     await expect(page.locator('dialog[open]')).toHaveCount(0)
 
-    // Switch back to Camera mode on scan screen
-    const camModeBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Camera")')
-    await camModeBtn.click()
-
     // Verify video on scan screen is live again
     await expect.poll(async () => {
       return await page.evaluate(() => {
@@ -224,8 +221,11 @@ test.describe('Interactive AR Camera Lifecycle', () => {
       })
     }, { timeout: 6000 }).toBe(true)
 
+    await toggle.uncheck()
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
     await recordReportEntry({
-      sport: 'football',
+      sport: 'tennis',
       scenario: 'K2.6 Camera handoff between Scan and Game',
       measured: { handoffClean: true },
       passed: true,

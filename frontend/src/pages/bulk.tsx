@@ -26,6 +26,7 @@ import { Card } from '../components/ui/card'
 import { Progress } from '../components/ui/progress'
 import { SelectField } from '../components/ui/select-field'
 import { Skeleton } from '../components/ui/skeleton'
+import { SportArButton } from '../components/sport-ar-button'
 import { topSportSuggestions } from '../lib/ar'
 import {
   cancelBulkJob,
@@ -318,6 +319,14 @@ function BulkLightbox({
               <ConfidenceLanes predictions={item.top3} uncertain={item.is_uncertain} />
             </div>
 
+            <SportArButton
+              key={item.index}
+              label={displayLabel}
+              predictedLabel={item.original_label ?? displayLabel}
+              isUncertain={item.is_uncertain && !item.manual_override}
+              confidence={item.confidence ?? undefined}
+              top3={item.top3}
+            />
             {onOpenRuleDrawer && getSportRule(displayLabel) && (
               <div>
                 <Button
@@ -398,10 +407,12 @@ function saveBulkJobId(jobId: string | null): void {
 export function BulkPage({
   active,
   incomingFiles = null,
+  onIncomingConsumed,
   onOpenRuleDrawer,
 }: {
   active: boolean
   incomingFiles?: { files: File[]; nonce: number } | null
+  onIncomingConsumed?: () => void
   onOpenRuleDrawer?: (label: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -410,7 +421,7 @@ export function BulkPage({
   const stopPolling = useRef<(() => void) | null>(null)
   const urls = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const restoredJobRef = useRef(false)
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState<File[]>(() => incomingFiles?.files ?? [])
   const [jobId, setJobId] = useState<string | null>(() => {
     const saved = readSavedBulkJobId()
     if (saved) restoredJobRef.current = true
@@ -434,7 +445,6 @@ export function BulkPage({
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [startTime, setStartTime] = useState<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const appliedIncomingRef = useRef(0)
 
   const removed = filesRemoved || !!job?.files_removed
   const terminal = job ? isBulkTerminal(job.status) : false
@@ -490,6 +500,13 @@ export function BulkPage({
       jobId,
       (result) => {
         restoredJobRef.current = false
+        // Keep tracking any previous job until it finishes before accepting a new selection.
+        if (incomingFiles?.files.length && isBulkTerminal(result.status)) {
+          setJobId(null)
+          setJob(null)
+          setError('')
+          return
+        }
         setJob(result)
         if (result.files_removed) saveBulkJobId(null)
         setError(result.status === 'error' ? result.error ?? 'Không thể hoàn tất phân loại. Vui lòng thử lại.' : '')
@@ -511,7 +528,7 @@ export function BulkPage({
       stop()
       stopPolling.current = null
     }
-  }, [active, jobId, terminal, retryVersion])
+  }, [active, jobId, terminal, retryVersion, incomingFiles])
 
   useEffect(() => {
     if (!active || !jobId || !readyForResults || removed) return
@@ -574,12 +591,12 @@ export function BulkPage({
     setError('')
   }
 
+  // Scan mounts Bulk with a fresh selection. Do not replay it on later visits.
   useEffect(() => {
-    if (!incomingFiles || incomingFiles.nonce === appliedIncomingRef.current) return
-    if (disabled || !incomingFiles.files.length) return
-    appliedIncomingRef.current = incomingFiles.nonce
-    choose(incomingFiles.files)
-  })
+    if (jobId || !incomingFiles?.files.length) return
+    saveBulkJobId(null)
+    onIncomingConsumed?.()
+  }, [jobId, incomingFiles, onIncomingConsumed])
 
   function showError(reason: unknown) {
     const message = reason instanceof Error ? reason.message : 'Không thể thực hiện. Vui lòng thử lại.'

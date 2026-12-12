@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import {
   DEFENSE_LAPTOP_VIEWPORT,
   captureAllMainDefenseViews,
@@ -14,7 +14,6 @@ const ALL_LABELS = [
 ] as const
 
 const BACKEND_HEALTH_URL = 'http://127.0.0.1:8000/api/health'
-const BACKEND_UNDO_URL = 'http://127.0.0.1:8000/api/corrections/undo'
 const USE_MOCK_API = process.env.E2E_MOCK_API === '1'
 
 const EXPECTED_TAB_ORDER = [
@@ -604,14 +603,6 @@ async function ensureGalleryMode(page: Page): Promise<void> {
   }
 }
 
-async function undoLiveCorrection(
-  request: APIRequestContext,
-  correctionId: number | null,
-): Promise<void> {
-  if (USE_MOCK_API || correctionId === null) return
-  await request.post(BACKEND_UNDO_URL, { data: { correction_id: correctionId } }).catch(() => undefined)
-}
-
 interface TrackedErrors {
   consoleErrors: string[]
   serverErrors: string[]
@@ -1032,8 +1023,7 @@ test.describe('Tier 2: Boundary & Corner Cases', () => {
 
     // 4 round HUD buttons have visible Vietnamese labels
     const hudButtons = page.locator('[data-game-hud] button, button[data-hud-round="true"]')
-    const hudCount = await hudButtons.count()
-    expect(hudCount).toBeGreaterThanOrEqual(3)
+    await expect(hudButtons).toHaveCount(4, { timeout: 15000 })
     const hudTexts = await hudButtons.evaluateAll((btns) =>
       btns.map((b) => (b as HTMLElement).innerText.trim()),
     )
@@ -1143,11 +1133,16 @@ test.describe('Tier 3: Cross-Feature Pairwise Combinations', () => {
 
     const selectEl = page.locator('select[aria-label*="mô hình" i]').first()
     if (await selectEl.isVisible().catch(() => false)) {
-      await selectEl.selectOption('cnn_scratch')
-      await expect(page.locator('section[aria-label="Kết quả nhận diện"]')).toBeVisible({ timeout: 15000 })
-      await selectEl.selectOption('resnet50_finetune')
-      await expect(page.locator('section[aria-label="Kết quả nhận diện"]')).toBeVisible({ timeout: 15000 })
-      await selectEl.selectOption('legacy_mobilenet_v2')
+      for (const model of ['cnn_scratch', 'resnet50_finetune', 'legacy_mobilenet_v2']) {
+        const pending = page.waitForResponse(r => new URL(r.url()).pathname === '/api/predict')
+        await selectEl.selectOption(model)
+        const response = await pending
+        expect(new URL(response.url()).searchParams.get('model_id')).toBe(model)
+        expect(response.ok()).toBe(true)
+        const prediction = await response.json()
+        const percent = (prediction.confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
+        await expect(page.locator('section[aria-label="Kết quả nhận diện"]')).toContainText(percent + '%')
+      }
     } else {
       await page.getByRole('button', { name: /CNN Scratch/i }).first().click()
       await page.getByRole('button', { name: /ResNet50/i }).first().click()

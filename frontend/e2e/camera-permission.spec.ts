@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import {
-  openArDialog,
+  openGamePage,
   setupCameraTracking,
   setupMockApi,
   recordReportEntry,
@@ -21,7 +21,8 @@ test.describe('Interactive AR Camera Permission Denial', () => {
       window.__gumCalls = 0
       window.__gumFailures = ['NotAllowedError']
     })
-    await openArDialog(page, 'tennis')
+    await openGamePage(page, 'tennis')
+    await page.getByRole('button', { name: 'Bật camera thực tế' }).click()
 
     // Wait 2 seconds
     await page.waitForTimeout(2000)
@@ -31,11 +32,11 @@ test.describe('Interactive AR Camera Permission Denial', () => {
     expect(calls).toBe(1)
 
     // Check message in dialog
-    const errorMsg = page.locator('dialog[open]').getByText('Bạn đã từ chối quyền camera. Vẫn chơi được ở chế độ nền ảo.')
+    const errorMsg = page.locator('main').getByText('Bạn đã từ chối quyền camera. Vẫn chơi được ở chế độ nền ảo.')
     await expect(errorMsg).toBeVisible()
 
     // Game can still start and be played in virtual floor
-    const startBtn = page.locator('dialog[open] button:has-text("Bắt đầu")')
+    const startBtn = page.locator('main button:has-text("Bắt đầu")')
     await expect(startBtn).toBeVisible()
     await startBtn.click()
 

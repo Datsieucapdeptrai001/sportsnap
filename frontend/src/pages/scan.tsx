@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
 import { Camera, Download, Focus, History, ImageUp, Layers, LoaderCircle, ScanLine, ShieldCheck, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { CameraScanner, type CameraScannerHandle } from '../components/camera-scanner'
@@ -6,7 +6,8 @@ import { CorrectSportDialog } from '../components/correct-sport-dialog'
 import { UploadPanel } from '../components/home/upload-panel'
 import { ImageCropDialog } from '../components/image-crop-dialog'
 import { ModelCompareCard } from '../components/model-compare-card'
-import { ModelSelector, shortModelName } from '../components/model-selector'
+import { ModelSelector } from '../components/model-selector'
+import { shortModelName } from '../lib/model-name'
 import { PredictionCard } from '../components/prediction-card'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
@@ -16,12 +17,14 @@ import {
   getClasses,
   isNonRetryableFileError,
   predictImage,
+  scanFrames,
   type Explanation,
   type ModelInfo,
   type Prediction,
   type ScanResult,
 } from '../lib/api'
-import { OUT_OF_SCOPE_LABEL, resolvePredictionForAr } from '../lib/ar'
+import { OUT_OF_SCOPE_LABEL, readAutoOpenArPreference, resolvePredictionForAr, saveAutoOpenArPreference } from '../lib/ar'
+import { selectBestFrame } from '../lib/explain'
 import { isAcceptedImage, isHeicFile, type SamplePhoto } from '../lib/samples'
 import { detectDefaultScanMode } from '../lib/scan-mode'
 import { sportNameVi } from '../lib/sport-names'
@@ -32,11 +35,13 @@ import type { GameExperienceRequest } from '../App'
 type ScanState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'success'; result: Prediction | ScanResult; image: Blob | null; source: 'camera' | 'image'; resultId: number }
+  | { status: 'success'; result: Prediction | ScanResult; image: Blob | null; source: 'camera' | 'image'; resultId: number; modelId: string | null }
   | { status: 'error'; message: string; retryable: boolean }
 
 interface SessionHistoryEntry {
   id: number
+  modelId: string | null
+  frames?: Blob[]
   result: Prediction | ScanResult
   image: Blob | null
   source: 'camera' | 'image'
@@ -93,6 +98,9 @@ export function ScanPage({
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<{ url: string; owned: boolean; sampleId: string | null } | null>(null)
   const [mode, setMode] = useState<'camera' | 'gallery'>(detectDefaultScanMode)
+  const [autoOverlay, setAutoOverlay] = useState(() => readAutoOpenArPreference())
+  const [dismissedResultId, setDismissedResultId] = useState<number | null>(null)
+  const [cameraFrames, setCameraFrames] = useState<Blob[] | null>(null)
   const [confirmedLabel, setConfirmedLabel] = useState<string | null>(null)
   const [correctDialogOpen, setCorrectDialogOpen] = useState(false)
   const [cropDialogOpen, setCropDialogOpen] = useState(false)
@@ -105,11 +113,9 @@ export function ScanPage({
   const [gradcamError, setGradcamError] = useState('')
   const [gradcamData, setGradcamData] = useState<Explanation | null>(null)
   const [gradcamOpacity, setGradcamOpacity] = useState(100)
-  const [cameraPreviewUrl, setCameraPreviewUrl] = useState<string | null>(null)
 
   const stateRef = useRef<ScanState>(state)
   const historyRef = useRef<SessionHistoryEntry[]>([])
-  const recognizeRef = useRef<(selected: Blob, options?: { sampleUrl?: string | null; source?: 'camera' | 'image' }) => Promise<void>>(async () => {})
   const takeImageRef = useRef<(selected: File, sample?: SamplePhoto | null) => void>(() => {})
 
   useEffect(() => () => {
@@ -121,16 +127,6 @@ export function ScanPage({
   }, [])
 
   useEffect(() => () => { if (preview?.owned) URL.revokeObjectURL(preview.url) }, [preview])
-
-  useEffect(() => {
-    if (state.status !== 'success' || state.source !== 'camera' || !state.image) {
-      setCameraPreviewUrl(null)
-      return
-    }
-    const url = URL.createObjectURL(state.image)
-    setCameraPreviewUrl(url)
-    return () => URL.revokeObjectURL(url)
-  }, [state])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -145,23 +141,18 @@ export function ScanPage({
     return () => controller.abort()
   }, [activeModelId])
 
+  // Read the current render's model and input, including restored history entries.
+  const rerunRecognition = useEffectEvent(() => {
+    const input = mode === 'gallery' ? file : cameraFrames
+    if (input) void recognize(input)
+  })
+
   useEffect(() => {
     const previous = previousModelRef.current
     previousModelRef.current = activeModelId
     if (previous === null || !activeModelId || previous === activeModelId) return
-    const current = stateRef.current
-    if (mode === 'gallery' && file) {
-      setGradcamOpen(false)
-      setGradcamData(null)
-      setGradcamError('')
-      void recognizeRef.current(file, { source: 'image' })
-    } else if (mode === 'camera' && current.status === 'success' && current.image) {
-      setGradcamOpen(false)
-      setGradcamData(null)
-      setGradcamError('')
-      void recognizeRef.current(current.image, { source: 'camera' })
-    }
-  }, [activeModelId, file, mode])
+    rerunRecognition()
+  }, [activeModelId])
 
   function resetGradcam() {
     gradcamAbortRef.current?.abort()
@@ -187,7 +178,7 @@ export function ScanPage({
     setGradcamLoading(true)
     setGradcamError('')
     try {
-      const explained = await explainImage(state.image, controller.signal, activeModelId)
+      const explained = await explainImage(state.image, controller.signal, state.modelId)
       if (!controller.signal.aborted) {
         setGradcamData(explained)
       }
@@ -219,13 +210,14 @@ export function ScanPage({
     image: Blob | null,
     source: 'camera' | 'image',
     sampleUrl?: string | null,
+    frames?: Blob[],
   ) {
     const thumbUrl = sampleUrl ?? (image ? URL.createObjectURL(image) : null)
     const ownedThumb = !sampleUrl && Boolean(thumbUrl)
     const timeText = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     setHistory((prev) => {
       const next: SessionHistoryEntry[] = [
-        { id, result, image, source, thumbUrl, ownedThumb, timeText, confirmedLabel: null },
+        { id, modelId: activeModelId, frames, result, image, source, thumbUrl, ownedThumb, timeText, confirmedLabel: null },
         ...prev,
       ]
       const dropped = next.slice(6)
@@ -315,12 +307,19 @@ export function ScanPage({
     return () => window.removeEventListener('paste', onPaste)
   }, [active])
 
-  async function recognize(
-    selected: Blob,
-    options?: { sampleUrl?: string | null; source?: 'camera' | 'image' },
-  ) {
-    const source = options?.source ?? 'image'
-    const sampleUrl = options?.sampleUrl ?? null
+  function acceptCameraResult(result: ScanResult, frames: Blob[]) {
+    resetGradcam()
+    setConfirmedLabel(null)
+    setCorrectDialogOpen(false)
+    const resultId = ++resultSequence.current
+    const image = selectBestFrame(frames, result)
+    setCameraFrames(frames)
+    setPreview(image ? { url: URL.createObjectURL(image), owned: true, sampleId: null } : null)
+    setState({ status: 'success', result, image, source: 'camera', resultId, modelId: activeModelId })
+    pushSessionHistory(resultId, result, image, 'camera', null, frames)
+  }
+
+  async function recognize(selected: File | Blob[], sampleUrl?: string) {
     requestRef.current?.abort()
     resetGradcam()
     const controller = new AbortController()
@@ -329,24 +328,24 @@ export function ScanPage({
     setCorrectDialogOpen(false)
     setState({ status: 'loading' })
     try {
-      const uploadFile = selected instanceof File
-        ? selected
-        : new File([selected], 'camera-frame.jpg', { type: selected.type || 'image/jpeg' })
-      const result = await predictImage(uploadFile, controller.signal, activeModelId)
+      if (Array.isArray(selected)) {
+        const result = await scanFrames(selected, controller.signal, activeModelId)
+        if (!controller.signal.aborted) acceptCameraResult(result, selected)
+        return
+      }
+      const result = await predictImage(selected, controller.signal, activeModelId)
       if (!controller.signal.aborted) {
         const resultId = ++resultSequence.current
-        setState({ status: 'success', result, image: selected, source, resultId })
-        pushSessionHistory(resultId, result, selected, source, sampleUrl)
+        setState({ status: 'success', result, image: selected, source: 'image', resultId, modelId: activeModelId })
+        pushSessionHistory(resultId, result, selected, 'image', sampleUrl)
       }
     } catch (error) {
       if (controller.signal.aborted) return
       const message = error instanceof Error ? error.message : 'Chưa thể nhận diện ảnh. Vui lòng thử lại.'
       const permanentFileError = isNonRetryableFileError(error)
-      if (source === 'image') {
+      if (permanentFileError && !Array.isArray(selected)) {
         setPreview(null)
-        if (permanentFileError) {
-          setFile(null)
-        }
+        setFile(null)
       }
       setState({ status: 'error', message, retryable: !permanentFileError })
     }
@@ -355,6 +354,7 @@ export function ScanPage({
   function takeImage(selected: File, sample: SamplePhoto | null = null) {
     if (state.status === 'loading') return
     if (mode !== 'gallery') setMode('gallery')
+    setCameraFrames(null)
     if (!isAcceptedImage(selected)) {
       requestRef.current?.abort()
       resetGradcam()
@@ -373,13 +373,12 @@ export function ScanPage({
     }
     setFile(selected)
     setPreview(sample ? { url: sample.src, owned: false, sampleId: sample.id } : { url: URL.createObjectURL(selected), owned: true, sampleId: null })
-    void recognize(selected, { sampleUrl: sample?.src ?? null, source: 'image' })
+    void recognize(selected, sample?.src)
   }
 
   useEffect(() => {
     stateRef.current = state
     historyRef.current = history
-    recognizeRef.current = recognize
     takeImageRef.current = takeImage
   })
 
@@ -401,7 +400,7 @@ export function ScanPage({
       const response = await fetch(sample.src)
       if (!response.ok) throw new Error('sample missing')
       const blob = await response.blob()
-      takeImage(new File([blob], sample.src.split('/').pop() ?? 'sample.jpg', { type: blob.type || 'image/jpeg' }), sample)
+      takeImageRef.current(new File([blob], sample.src.split('/').pop() ?? 'sample.jpg', { type: blob.type || 'image/jpeg' }), sample)
     } catch {
       setState({ status: 'error', message: 'Không mở được ảnh mẫu. Kiểm tra kết nối hoặc chọn ảnh từ máy của bạn.', retryable: false })
     }
@@ -411,6 +410,7 @@ export function ScanPage({
     requestRef.current?.abort()
     resetGradcam()
     setFile(null)
+    setCameraFrames(null)
     setPreview(null)
     setConfirmedLabel(null)
     setCorrectDialogOpen(false)
@@ -423,17 +423,15 @@ export function ScanPage({
   }
 
   function restoreHistoryEntry(entry: SessionHistoryEntry) {
+    requestRef.current?.abort()
     resetGradcam()
     setConfirmedLabel(entry.confirmedLabel)
     setCorrectDialogOpen(false)
-    if (entry.source === 'camera') {
-      setMode('camera')
-      setPreview(null)
-    } else if (entry.thumbUrl) {
-      setMode('gallery')
-      setPreview({ url: entry.thumbUrl, owned: false, sampleId: null })
-    }
-    setState({ status: 'success', result: entry.result, image: entry.image, source: entry.source, resultId: entry.id })
+    setMode(entry.source === 'camera' ? 'camera' : 'gallery')
+    setFile(entry.image instanceof File ? entry.image : null)
+    setCameraFrames(entry.frames ?? null)
+    setPreview(entry.image ? { url: URL.createObjectURL(entry.image), owned: true, sampleId: null } : null)
+    setState({ status: 'success', result: entry.result, image: entry.image, source: entry.source, resultId: entry.id, modelId: entry.modelId })
   }
 
   const activeResultId = state.status === 'success' ? state.resultId : null
@@ -450,6 +448,9 @@ export function ScanPage({
   const resolvedResult = state.status === 'success'
     ? resolvePredictionForAr(state.result, confirmedLabel)
     : null
+  const cameraResult = state.status === 'success' && state.source === 'camera' && 'per_frame' in state.result
+    ? state.result : null
+  const retryInput = mode === 'gallery' ? file : cameraFrames
   const HeadingTag = active ? 'h1' : 'p'
 
   return (
@@ -572,29 +573,33 @@ export function ScanPage({
               {active && (
                 <CameraScanner
                   ref={cameraRef}
-                  autoOverlay={false}
-                  result={null}
+                  autoOverlay={autoOverlay && activeResultId !== dismissedResultId}
+                  onDismiss={() => setDismissedResultId(activeResultId)}
+                  result={cameraResult}
+                  confirmedLabel={confirmedLabel}
                   activeModelId={activeModelId}
-                  onReset={() => {
-                    setConfirmedLabel(null)
-                    setCorrectDialogOpen(false)
-                    resetGradcam()
-                    setState({ status: 'idle' })
-                  }}
-                  onResult={(result, image) => {
-                    resetGradcam()
-                    setConfirmedLabel(null)
-                    setCorrectDialogOpen(false)
-                    const resultId = ++resultSequence.current
-                    setState({ status: 'success', result, image, source: 'camera', resultId })
-                    pushSessionHistory(resultId, result, image, 'camera', null)
-                  }}
+                  onReset={clearImage}
+                  onResult={acceptCameraResult}
                 />
               )}
-              {state.status === 'success' && gradcamOpen && cameraPreviewUrl && (
+              <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="size-5 accent-primary"
+                  checked={autoOverlay}
+                  onChange={(event) => {
+                    setDismissedResultId(null)
+                    setAutoOverlay(event.target.checked)
+                    saveAutoOpenArPreference(event.target.checked)
+                  }}
+                />
+                Tự hiện AR sau khi quét
+              </label>
+              {state.status === 'success' && gradcamOpen && preview && (
                 <div className="mt-3 overflow-hidden rounded-2xl border border-border bg-black/5">
                   <div className="relative aspect-[4/3] w-full">
-                    <img src={cameraPreviewUrl} alt="Khung hình camera tốt nhất" className="size-full object-contain" />
+                    <img src={preview.url} alt="Khung hình camera tốt nhất" className="size-full object-contain" />
                     {gradcamData && (
                       <img
                         src={`data:image/png;base64,${gradcamData.overlay_png_base64}`}
@@ -769,8 +774,8 @@ export function ScanPage({
                   </div>
                 </div>
                 <div className="mt-5 flex flex-wrap gap-2">
-                  {state.retryable && file ? (
-                    <Button variant="outline" onClick={() => void recognize(file)}>Thử lại</Button>
+                  {state.retryable && retryInput ? (
+                    <Button variant="outline" onClick={() => void recognize(retryInput)}>Thử lại</Button>
                   ) : (
                     <Button variant="outline" onClick={() => inputRef.current?.click()}>
                       <ImageUp size={16} aria-hidden="true" />Chọn ảnh khác
@@ -786,7 +791,7 @@ export function ScanPage({
                   key={`card-${state.resultId}`}
                   result={state.result}
                   confirmedLabel={confirmedLabel}
-                  modelName={shortModelName(models.find((m) => m.id === activeModelId))}
+                  modelName={shortModelName(models.find((m) => m.id === state.modelId))}
                   onSelectSport={(label) => handleSelectSport(label)}
                   onResetSport={() => handleResetSport()}
                   onOpenOtherSports={() => setCorrectDialogOpen(true)}
@@ -816,6 +821,7 @@ export function ScanPage({
                   predictedConfidence={state.result.confidence}
                   top3={state.result.top3}
                   classes={availableClasses}
+                  onPreviewSport={onOpenGamePage ? (sport) => onOpenGamePage({ sport, classes: availableClasses }) : undefined}
                   onMarkNotSport={() => handleMarkOutOfScope()}
                   onSelect={(newLabel) => handleSelectSport(newLabel)}
                 />

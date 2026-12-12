@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test'
 import {
+  ALL_LABELS,
   DUMMY_JPEG,
   getGameSnapshot,
-  openArDialog,
+  openGamePage,
   setupCameraTracking,
   setupMockApi,
   shootBasketball,
@@ -29,29 +30,21 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
 
   test('basketball 3D court survives 12+ 3D model views, 3 consecutive reopens, and tab switches', async ({ page }) => {
     test.setTimeout(90000)
-    await setupMockApi(page, 'basketball')
+    const { setLabel } = await setupMockApi(page, 'basketball')
     await page.goto('/?e2e=1')
-
-    // Cycle through 12 sport tags to stress <model-viewer> WebGL lifecycle
-    const tagButtons = page.locator('section[aria-label="Các môn thể thao có thể nhận diện"] ul button')
-    await expect(tagButtons).toHaveCount(20, { timeout: 10000 })
-    for (let i = 0; i < 12; i++) {
-      await tagButtons.nth(i).click()
-      await page.waitForTimeout(120)
+    const back = page.getByRole('button', { name: 'Quay lại kết quả' })
+    for (const label of ALL_LABELS.slice(0, 12)) {
+      setLabel(label)
+      await openGamePage(page, label)
+      await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+      await expect(page.locator('model-viewer')).toHaveJSProperty('loaded', true, { timeout: 15000 })
+      await back.click()
     }
 
-    // Open Basketball preview from tags, then open/close/reopen 3 times
-    const basketballTag = page.locator('section[aria-label="Các môn thể thao có thể nhận diện"] ul button', { hasText: /^Bóng rổ$/ })
-    if ((await basketballTag.getAttribute('aria-pressed')) !== 'true') {
-      await basketballTag.click()
-    }
-    const openBtn = page.locator('section[aria-labelledby="viewer-title"] button:has-text("Ném bóng rổ")')
-    await expect(openBtn).toBeVisible({ timeout: 10000 })
-
+    setLabel('basketball')
     for (let cycle = 1; cycle <= 3; cycle++) {
-      await openBtn.click()
-      const dialog = page.locator('dialog[open]')
-      await expect(dialog).toBeVisible()
+      await openGamePage(page, 'basketball')
+      const dialog = page.locator('main')
       const canvas = dialog.locator('canvas').first()
       await expect(canvas).toBeVisible({ timeout: 15000 })
 
@@ -72,7 +65,7 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
         // Also test switching 3D Model tab -> Basketball Game tab
         await dialog.locator('button:has-text("Mô hình 3D & AR")').click()
         await page.waitForTimeout(300)
-        await dialog.locator('button:has-text("Ném bóng rổ")').click()
+        await dialog.getByRole('tab', { name: 'Trò chơi 3D tương tác' }).click()
         await expect.poll(async () => {
           const snap = await getGameSnapshot(page)
           return Boolean(snap && !snap.contextLost && (snap.canvasWidth ?? 0) > 100 && (snap.renderedFrames ?? 0) >= 2)
@@ -84,8 +77,8 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
         await expect.poll(async () => (await getGameSnapshot(page))?.ballState, { timeout: 6000 }).toBe('idle')
       }
 
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
+      await back.click()
+      await expect(canvas).toHaveCount(0)
       await page.waitForTimeout(250)
     }
   })
@@ -93,9 +86,9 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
   test('soccer 3D penalty game preserves its WebGL canvas across camera toggle and handles kicks', async ({ page }) => {
     await setupMockApi(page, 'soccer')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'soccer')
+    await openGamePage(page, 'soccer')
 
-    const dialog = page.locator('dialog[open]')
+    const dialog = page.locator('main')
     const canvas = dialog.locator('canvas').first()
     await expect(canvas).toBeVisible()
 
@@ -105,7 +98,7 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
     }, { timeout: 8000 }).toBe(true)
 
     await page.evaluate(() => {
-      const c = document.querySelector('dialog[open] canvas') as HTMLCanvasElement | null
+      const c = document.querySelector('main canvas') as HTMLCanvasElement | null
       if (c) c.dataset.e2eStable = 'yes'
     })
 
@@ -116,14 +109,14 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
     await page.waitForTimeout(300)
 
     const stillSameCanvas = await page.evaluate(() => {
-      const c = document.querySelector('dialog[open] canvas') as HTMLCanvasElement | null
+      const c = document.querySelector('main canvas') as HTMLCanvasElement | null
       return c?.dataset.e2eStable === 'yes' && (c?.width ?? 0) > 100
     })
     expect(stillSameCanvas).toBe(true)
 
     // Swipe kick upward on canvas
     await page.evaluate(async () => {
-      const c = document.querySelector('dialog[open] canvas') as HTMLCanvasElement | null
+      const c = document.querySelector('main canvas') as HTMLCanvasElement | null
       if (!c) return
       const rect = c.getBoundingClientRect()
       const sx = rect.left + rect.width / 2
@@ -157,26 +150,18 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
       buffer: DUMMY_JPEG,
     })
 
-    await expect(page.getByText('Xác nhận môn trước khi mở 3D & AR')).toBeVisible({ timeout: 8000 })
-    // Wrong model (field_hockey.glb) must NOT be mounted
-    await expect(page.locator('section[aria-labelledby="viewer-title"] model-viewer')).toHaveCount(0)
-    // 3 suggestion buttons must be visible
-    const suggestionButtons = page.locator('section[aria-labelledby="viewer-title"] div[role="group"][aria-label="Ba gợi ý môn thể thao"] button')
+    const suggestionButtons = page.locator('[data-uncertain-suggestions] button')
     await expect(suggestionButtons).toHaveCount(3)
-    // AR button in PredictionCard must be disabled before confirmation
-    const cardArBtn = page.locator('section[aria-label="Kết quả nhận diện"] button:has-text("AR")').first()
+    const cardArBtn = page.getByRole('button', { name: 'Xem luật / Trải nghiệm 3D' })
     await expect(cardArBtn).toBeDisabled()
-
-    // Select suggestion #2: Bóng đá (soccer)
+    await expect(page.locator('model-viewer')).toHaveCount(0)
     await suggestionButtons.filter({ hasText: 'Bóng đá' }).click()
-    await expect(page.locator('#viewer-title')).toHaveText('Bóng đá')
-    await expect(page.locator('section[aria-labelledby="viewer-title"] model-viewer')).toHaveCount(1)
-    const unlockedBtn = page.locator('section[aria-label="Kết quả nhận diện"] button:has-text("Sút phạt đền")')
-    await expect(unlockedBtn).toBeEnabled()
-    await unlockedBtn.click()
-    await expect(page.locator('dialog[open] h2')).toHaveText('Bóng đá')
-    await page.keyboard.press('Escape')
-    await expect(page.locator('dialog[open]')).toHaveCount(0)
+    await cardArBtn.click()
+    await expect(page.locator('main h1')).toHaveText('Bóng đá')
+    await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+    await expect(page.locator('model-viewer')).toHaveJSProperty('loaded', true, { timeout: 15000 })
+    await expect(page.locator('model-viewer')).toHaveJSProperty('src', '/models/soccer.glb')
+    await page.getByRole('button', { name: 'Quay lại kết quả' }).click()
 
     // 2. Camera uncertain flow: overlay must stay hidden until user confirms
     await page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Camera")').click()
@@ -188,11 +173,11 @@ test.describe('Demo Stability Regressions (Slice P & Slice Q)', () => {
     }, { timeout: 8000 }).toBe(true)
 
     await page.locator('button:has-text("Quét đa khung hình")').click()
-    await expect(page.getByText('Xác nhận môn trước khi mở 3D & AR')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('AI chưa chắc, bạn giúp chọn môn đúng nhé')).toBeVisible({ timeout: 10000 })
     await expect(page.locator('div[aria-label="Mô hình 3D trên camera"]')).toHaveCount(0)
 
     // Confirm soccer -> overlay appears on camera!
-    await page.locator('section[aria-labelledby="viewer-title"] div[role="group"] button:has-text("Bóng đá")').click()
+    await suggestionButtons.filter({ hasText: 'Bóng đá' }).click()
     await expect(page.locator('div[aria-label="Mô hình 3D trên camera"]')).toBeVisible({ timeout: 8000 })
   })
 

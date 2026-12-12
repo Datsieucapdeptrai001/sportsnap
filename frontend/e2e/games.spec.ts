@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promises as fs } from 'node:fs'
 import {
-  openArDialog,
+  openGamePage,
   startGame,
   getGameSnapshot,
   swipeShoot,
@@ -56,10 +56,10 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     test.setTimeout(120000)
     await setupMockApi(page, 'basketball')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'basketball')
+    await openGamePage(page, 'basketball')
 
     for (const pattern of [/Tắt âm thanh|Bật âm thanh/, /Tắt camera thực tế|Bật camera thực tế/, /^Chơi lại$/]) {
-      const box = await page.locator('dialog[open]').getByRole('button', { name: pattern }).first().boundingBox()
+      const box = await page.locator('main').getByRole('button', { name: pattern }).first().boundingBox()
       expect(box, `Missing button matching ${String(pattern)}`).not.toBeNull()
       expect(box!.width).toBeGreaterThanOrEqual(44)
       expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -86,7 +86,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     const bestInStorage = await page.evaluate(() => localStorage.getItem('sportsnap.ar-best.basketball'))
     expect(bestInStorage).not.toBeNull()
 
-    await page.locator('dialog[open] button[aria-label="Chơi lại"]').click()
+    await page.locator('main button[aria-label="Chơi lại"]').click()
     await expect.poll(async () => (await getGameSnapshot(page))?.score).toBe(0)
 
     const res080 = await shootSeries(0.80, 3)
@@ -104,10 +104,10 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
   test('sport: soccer (Three.js 3D penalty + >=44px HUD)', async ({ page }) => {
     await setupMockApi(page, 'soccer')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'soccer')
+    await openGamePage(page, 'soccer')
 
     for (const pattern of [/Tắt âm thanh|Bật âm thanh/, /Tắt camera thực tế|Bật camera thực tế/, /^Chơi lại$/]) {
-      const box = await page.locator('dialog[open]').getByRole('button', { name: pattern }).first().boundingBox()
+      const box = await page.locator('main').getByRole('button', { name: pattern }).first().boundingBox()
       expect(box, `Missing button matching ${String(pattern)}`).not.toBeNull()
       expect(box!.width).toBeGreaterThanOrEqual(44)
       expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -140,9 +140,9 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       test.setTimeout(60000)
       await setupMockApi(page, item.label)
       await page.goto('/?e2e=1')
-      await openArDialog(page, item.label)
+      await openGamePage(page, item.label)
 
-      const soundBox = await page.locator('dialog[open]').getByRole('button', { name: /Tắt âm thanh|Bật âm thanh/ }).boundingBox()
+      const soundBox = await page.locator('main').getByRole('button', { name: /Tắt âm thanh|Bật âm thanh/ }).boundingBox()
       expect(soundBox!.width).toBeGreaterThanOrEqual(44)
       expect(soundBox!.height).toBeGreaterThanOrEqual(44)
 
@@ -187,7 +187,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       test.setTimeout(60000)
       await setupMockApi(page, sport)
       await page.goto('/?e2e=1')
-      await openArDialog(page, sport)
+      await openGamePage(page, sport)
 
       await startGame(page)
       await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
@@ -220,7 +220,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       test.setTimeout(60000)
       await setupMockApi(page, sport)
       await page.goto('/?e2e=1')
-      await openArDialog(page, sport)
+      await openGamePage(page, sport)
 
       await startGame(page)
       await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
@@ -231,7 +231,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       expect(winSnap?.result).toBe('win')
       await page.screenshot({ path: path.join(REPORT_DIR, `${sport}.png`) })
 
-      await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+      await page.locator('main').getByRole('button', { name: 'Chơi lại' }).last().click()
       await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
       await waitUntilGameOver(page, 19000)
       const loseSnap = await getGameSnapshot(page)
@@ -254,7 +254,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     test.setTimeout(60000)
     await setupMockApi(page, 'tennis')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'tennis')
+    await openGamePage(page, 'tennis')
 
     await startGame(page)
     await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
@@ -282,7 +282,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       test.setTimeout(60000)
       await setupMockApi(page, sport)
       await page.goto('/?e2e=1')
-      await openArDialog(page, sport)
+      await openGamePage(page, sport)
 
       await startGame(page)
       await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
@@ -293,7 +293,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
       expect(winSnap?.result).toBe('win')
       await page.screenshot({ path: path.join(REPORT_DIR, `${sport}.png`) })
 
-      await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+      await page.locator('main').getByRole('button', { name: 'Chơi lại' }).last().click()
       await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
       await waitUntilGameOver(page, 18000)
       const loseSnap = await getGameSnapshot(page)
@@ -316,7 +316,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     test.setTimeout(60000)
     await setupMockApi(page, 'swimming')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'swimming')
+    await openGamePage(page, 'swimming')
 
     await startGame(page)
     await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
@@ -328,7 +328,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     expect(winSnap?.playerProgress).toBeGreaterThanOrEqual(1)
     await page.screenshot({ path: path.join(REPORT_DIR, 'swimming.png') })
 
-    await page.locator('dialog[open]').getByRole('button', { name: 'Chơi lại' }).last().click()
+    await page.locator('main').getByRole('button', { name: 'Chơi lại' }).last().click()
     await expect.poll(async () => (await getGameSnapshot(page))?.phase).toBe('playing')
     await waitUntilGameOver(page, 18000)
     const loseSnap = await getGameSnapshot(page)
@@ -346,7 +346,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
   test('sport: archery pull-down bowstring release fires arrow cleanly', async ({ page }) => {
     await setupMockApi(page, 'archery')
     await page.goto('/?e2e=1')
-    await openArDialog(page, 'archery')
+    await openGamePage(page, 'archery')
     await startGame(page)
 
     const before = await getGameSnapshot(page)
@@ -354,7 +354,7 @@ test.describe('Interactive AR Games - All 20 Sports', () => {
     expect(before?.left).toBe(8)
 
     await page.evaluate(async () => {
-      const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+      const canvas = document.querySelector('main canvas') as HTMLCanvasElement
       if (!canvas) return
       const rect = canvas.getBoundingClientRect()
       const sx = rect.left + rect.width / 2
