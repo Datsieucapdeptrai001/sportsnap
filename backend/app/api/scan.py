@@ -1,7 +1,7 @@
 import logging
 from pathlib import Path
 from collections.abc import Callable
-from typing import Annotated, TypeVar
+from typing import Annotated, Any, TypeVar
 from uuid import uuid4
 
 from fastapi import APIRouter, File, Query, Request, UploadFile
@@ -60,6 +60,39 @@ async def read_image(file: UploadFile, max_upload_mb: int) -> bytes:
     return data
 
 
+def resolve_model_bundle(request: Request, model_id: str | None) -> tuple[Any, list[str], str]:
+    config = request.app.state.settings
+    model = request.app.state.model
+    labels = request.app.state.labels
+    preprocess = getattr(request.app.state, "preprocess", config.PREPROCESS)
+
+    if model_id is not None:
+        active_id = getattr(request.app.state, "active_model_id", None)
+        if model_id != active_id:
+            if not is_dev_request(request):
+                raise APIError(403, "forbidden", "Chỉ nhà phát triển mới được chỉ định mô hình qua model_id.")
+            spec = find_spec_by_id(model_id)
+            if spec is None:
+                raise APIError(404, "model_not_found", "Không tìm thấy mô hình được yêu cầu.")
+            from app.main import load_keras_model
+
+            cache = getattr(request.app.state, "loaded_models", None)
+            if not isinstance(cache, dict):
+                cache = {}
+                request.app.state.loaded_models = cache
+            try:
+                model, labels = load_or_get_cached(cache, config, spec, load_keras_model)
+            except FileNotFoundError as exc:
+                raise APIError(404, "model_not_found", "Không tìm thấy tệp mô hình được yêu cầu.") from exc
+            preprocess = spec.preprocess
+
+    if model is None:
+        raise APIError(
+            503, "model_not_loaded", "Mô hình chưa sẵn sàng. Vui lòng thử lại sau."
+        )
+    return model, labels, preprocess
+
+
 @router.get("/classes", response_model=ClassesResponse)
 def classes(request: Request) -> ClassesResponse:
     return ClassesResponse(classes=request.app.state.labels)
@@ -77,28 +110,7 @@ async def predict(
 ) -> Prediction:
     try:
         config = request.app.state.settings
-        model = request.app.state.model
-        labels = request.app.state.labels
-        preprocess = getattr(request.app.state, "preprocess", config.PREPROCESS)
-
-        if model_id is not None:
-            if not is_dev_request(request):
-                raise APIError(403, "forbidden", "Chỉ nhà phát triển mới được chỉ định mô hình qua model_id.")
-            active_id = getattr(request.app.state, "active_model_id", None)
-            if model_id != active_id:
-                spec = find_spec_by_id(model_id)
-                if spec is None:
-                    raise APIError(404, "model_not_found", "Không tìm thấy mô hình được yêu cầu.")
-                from app.main import load_keras_model
-
-                cache = getattr(request.app.state, "loaded_models", {})
-                model, labels = load_or_get_cached(cache, config, spec, load_keras_model)
-                preprocess = spec.preprocess
-
-        if model is None:
-            raise APIError(
-                503, "model_not_loaded", "Mô hình chưa sẵn sàng. Vui lòng thử lại sau."
-            )
+        model, labels, preprocess = resolve_model_bundle(request, model_id)
         data = await read_image(file, config.MAX_UPLOAD_MB)
         return await run_in_threadpool(
             locked_prediction, request,
@@ -130,28 +142,7 @@ async def scan(
                 400, "bad_request", "Vui lòng gửi từ 2 đến 6 khung hình để quét."
             )
         config = request.app.state.settings
-        model = request.app.state.model
-        labels = request.app.state.labels
-        preprocess = getattr(request.app.state, "preprocess", config.PREPROCESS)
-
-        if model_id is not None:
-            if not is_dev_request(request):
-                raise APIError(403, "forbidden", "Chỉ nhà phát triển mới được chỉ định mô hình qua model_id.")
-            active_id = getattr(request.app.state, "active_model_id", None)
-            if model_id != active_id:
-                spec = find_spec_by_id(model_id)
-                if spec is None:
-                    raise APIError(404, "model_not_found", "Không tìm thấy mô hình được yêu cầu.")
-                from app.main import load_keras_model
-
-                cache = getattr(request.app.state, "loaded_models", {})
-                model, labels = load_or_get_cached(cache, config, spec, load_keras_model)
-                preprocess = spec.preprocess
-
-        if model is None:
-            raise APIError(
-                503, "model_not_loaded", "Mô hình chưa sẵn sàng. Vui lòng thử lại sau."
-            )
+        model, labels, preprocess = resolve_model_bundle(request, model_id)
         frames = [await read_image(file, config.MAX_UPLOAD_MB) for file in files]
         if config.DEBUG_SAVE_FRAMES:
             await run_in_threadpool(

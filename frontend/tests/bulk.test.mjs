@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BULK_PAGE_SIZE, bulkPagination, bulkResultsQuery, bulkStatusAfterRemoval, changeBulkFilters, initialBulkView, isBulkTerminal, moveBulkLightbox, pollBulkJob, toggleBulkLabel } from '../src/lib/bulk.ts'
-import { cancelBulkJob, createBulkJob, downloadBulkJob, getBulkImageUrl, getBulkJob, getBulkResults, getBulkThumbnailUrl } from '../src/lib/api.ts'
+import { cancelBulkJob, createBulkJob, downloadBulkCsv, downloadBulkJob, getBulkImageUrl, getBulkJob, getBulkResults, getBulkThumbnailUrl, updateBulkItem } from '../src/lib/api.ts'
 
 const status = (state) => ({ status: state, processed: 1, total: 2, items: [], counts: {}, errors: 0, uncertain: 0, error: null })
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -300,4 +300,46 @@ test('results request errors are safe in Vietnamese and respect abort', async (t
   controller.abort()
   fetch.mock.mockImplementation(async () => { throw controller.signal.reason })
   await assert.rejects(getBulkResults('job', query, controller.signal), { name: 'AbortError' })
+})
+
+test('filename search and excluded view serialize cleanly and reset pagination', async (t) => {
+  const searched = changeBulkFilters({ ...initialBulkView, page: 3 }, { q: '  IMG_042  ', excluded: true })
+  assert.equal(searched.page, 1)
+  const query = bulkResultsQuery(searched)
+  assert.deepEqual(query, {
+    label: '', uncertain: false, sort: 'confidence_desc', offset: 0, limit: 24, q: 'IMG_042', excluded: true,
+  })
+  assert.equal(toggleBulkLabel(searched, 'soccer').excluded, false)
+
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const parsed = new URL(url, 'http://localhost')
+    assert.equal(parsed.searchParams.get('q'), 'IMG_042')
+    assert.equal(parsed.searchParams.get('excluded'), 'true')
+    return Response.json({ items: [], total: 0, offset: 0, limit: 24, summary: { total: 0, processed: 0, uncertain: 0, errors: 0, counts: {} } })
+  })
+  await getBulkResults('job', query)
+})
+
+test('updateBulkItem and downloadBulkCsv call PATCH /items/index and GET /csv', async (t) => {
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url, options.method, options.body])
+    if (url.endsWith('/csv')) return new Response('\ufefffilename,predicted\na.jpg,golf\n')
+    return Response.json({
+      item: { index: 2, filename: 'a.jpg', label: 'golf', confidence: 0.45, is_uncertain: false, top3: [], folder: 'golf', error: null, manual_override: true },
+      summary: { total: 5, processed: 5, uncertain: 0, errors: 0, counts: { golf: 5 } },
+      representatives: { golf: 2 },
+      excluded_count: 0,
+    })
+  })
+  const patched = await updateBulkItem('job/1', 2, { label: 'golf' })
+  assert.equal(patched.item.label, 'golf')
+  assert.equal(patched.item.manual_override, true)
+  const csvBlob = await downloadBulkCsv('job/1')
+  assert.match(await csvBlob.text(), /filename,predicted/)
+  assert.deepEqual(calls, [
+    ['/api/bulk/job%2F1/items/2', 'PATCH', JSON.stringify({ label: 'golf' })],
+    ['/api/bulk/job%2F1/csv', 'GET', undefined],
+  ])
+  assert.rejects(() => updateBulkItem('job', -1, { excluded: true }), /không hợp lệ/)
 })

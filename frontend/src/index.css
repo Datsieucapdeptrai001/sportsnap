@@ -2,6 +2,17 @@
 @import "@fontsource/barlow-condensed/600.css";
 @import "@fontsource/barlow-condensed/700.css";
 
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
 /* Geist (SIL OFL 1.1, see assets/fonts/OFL-Geist.txt), self-hosted with the Vietnamese subset. */
 @font-face {
   font-family: "Geist";
@@ -62,10 +73,12 @@
   --glass-highlight: rgb(255 255 255 / 0.04);
   --glass-glow: rgb(52 211 153 / 0.07);
   --hud-surface: rgb(15 23 42 / 0.72);
+  --canvas-bg: radial-gradient(ellipse at 75% 20%, rgb(4 120 87 / 0.1) 0%, transparent 60%), linear-gradient(155deg, #f3f6f8, #e9eff3 70%);
+  --canvas-opacity: 0.14;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --background: #0d161d;
     --foreground: #e6edf2;
@@ -92,7 +105,40 @@
     --glass-highlight: rgb(255 255 255 / 0.05);
     --glass-glow: rgb(52 211 153 / 0.12);
     --hud-surface: rgb(15 23 42 / 0.85);
+    --canvas-bg: radial-gradient(ellipse at 75% 35%, #052e2b 0%, transparent 65%), linear-gradient(145deg, #07111f, #020617 70%);
+    --canvas-opacity: 0.2;
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0d161d;
+  --foreground: #e6edf2;
+  --card: #15212a;
+  --card-foreground: #e6edf2;
+  --primary: #34d399;
+  --primary-foreground: #052e22;
+  --primary-soft: #12352b;
+  --ink: #e6edf2;
+  --ink-foreground: #0d161d;
+  --muted: #1e2c36;
+  --muted-foreground: #9db0bd;
+  --border: #2f404d;
+  --lane: #1a2730;
+  --lane-line: #0d161d;
+  --rank: #8193a3;
+  --destructive: #fca5a5;
+  --destructive-surface: #2a1517;
+  --warning: #fbbf24;
+  --warning-surface: #2a2111;
+  --warning-line: #6b5216;
+  --warning-bar: #f59e0b;
+  --glass-shadow: rgb(0 0 0 / 0.3);
+  --glass-highlight: rgb(255 255 255 / 0.05);
+  --glass-glow: rgb(52 211 153 / 0.12);
+  --hud-surface: rgb(15 23 42 / 0.85);
+  --canvas-bg: radial-gradient(ellipse at 75% 35%, #052e2b 0%, transparent 65%), linear-gradient(145deg, #07111f, #020617 70%);
+  --canvas-opacity: 0.2;
 }
 
 @theme inline {
@@ -134,6 +180,15 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* Glass & HUD utility classes */
 .glass-surface {
   background: var(--card);
@@ -145,13 +200,13 @@ button:not(:disabled) {
   border-color: var(--border);
 }
 
-/* Subtle scrollbars for horizontally-scrollable sport tag lists. */
-.sport-tags::-webkit-scrollbar {
-  height: 4px;
+/* Hide raw scrollbars on horizontally-scrollable sport tag strips (navigated via buttons & swipe). */
+.sport-tags {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-.sport-tags::-webkit-scrollbar-thumb {
-  background-color: var(--border);
-  border-radius: 9999px;
+.sport-tags::-webkit-scrollbar {
+  display: none;
 }
 
 @layer utilities {
@@ -200,8 +255,17 @@ button:not(:disabled) {
     background: linear-gradient(90deg, transparent, rgb(52 211 153 / 0.18));
   }
 
+  .court-box {
+    border: 2px dashed color-mix(in srgb, var(--court-color, var(--border)) 45%, transparent);
+  }
+
   .skeleton {
-    background: linear-gradient(90deg, var(--muted) 0%, #273449 50%, var(--muted) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--muted) 0%,
+      color-mix(in srgb, var(--foreground) 12%, var(--muted)) 50%,
+      var(--muted) 100%
+    );
     background-size: 200% 100%;
     animation: skeleton 1.4s ease-in-out infinite;
   }
@@ -214,7 +278,10 @@ button:not(:disabled) {
     inset: 0;
     z-index: -10;
     pointer-events: none;
-    background: radial-gradient(ellipse at 75% 35%, #052e2b 0%, transparent 65%), linear-gradient(145deg, #07111f, #020617 70%);
+    background: var(--canvas-bg);
+  }
+  .sport-canvas-background canvas {
+    opacity: var(--canvas-opacity);
   }
 }
 

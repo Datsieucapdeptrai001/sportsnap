@@ -1,4 +1,4 @@
-export type PreprocessMode = 'mobilenet_v2' | 'resnet50' | 'none'
+export type PreprocessMode = 'mobilenet_v2' | 'resnet50' | 'resnet18' | 'none'
 
 export interface HealthResponse {
   status: 'ok'
@@ -126,6 +126,17 @@ export interface UndoCorrectionResponse {
   message: string
 }
 
+export async function getCorrections(signal?: AbortSignal): Promise<CorrectionRecord[]> {
+  const response = await fetch('/api/corrections', {
+    headers: { ...authHeaders() },
+    signal,
+  })
+  if (!response.ok) {
+    throw new Error('Không thể tải danh sách ảnh đã sửa nhãn.')
+  }
+  return (await response.json()) as CorrectionRecord[]
+}
+
 export async function submitCorrection(
   payload: CreateCorrectionPayload,
   signal?: AbortSignal,
@@ -178,18 +189,28 @@ const errorMessages: Record<string, string> = {
   job_expired: 'Lượt phân loại đã hết hạn. Vui lòng gửi lại ảnh.',
 }
 
-export async function predictImage(file: File, signal?: AbortSignal): Promise<Prediction> {
+export async function predictImage(
+  file: File,
+  signal?: AbortSignal,
+  modelId?: string | null,
+): Promise<Prediction> {
   const body = new FormData()
   body.append('file', file)
-  return postImages<Prediction>('/api/predict', body, signal)
+  const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''
+  return postImages<Prediction>(`/api/predict${query}`, body, signal)
 }
 
 export interface Explanation extends Prediction { overlay_png_base64: string }
 
-export async function explainImage(image: Blob, signal?: AbortSignal): Promise<Explanation> {
+export async function explainImage(
+  image: Blob,
+  signal?: AbortSignal,
+  modelId?: string | null,
+): Promise<Explanation> {
   const body = new FormData()
   body.append('file', image, image instanceof File ? image.name : 'frame.jpg')
-  return postImages<Explanation>('/api/explain', body, signal)
+  const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''
+  return postImages<Explanation>(`/api/explain${query}`, body, signal)
 }
 
 export interface ExperimentModel {
@@ -202,10 +223,161 @@ export interface SplitExperiment {
 }
 export interface Insights {
   models: ExperimentModel[]; selected_model: string; splits: SplitExperiment[]
+  model_splits?: Record<string, SplitExperiment> | null
   confusion_matrix_image: string | null
   gradcam_gallery: { image: string; true: string; pred: string; note: string }[]
   ablation?: { name: string; accuracy: number | null; delta: number | null }[] | null
+  color_ablation?: ColorAblationSummary | null
   sources: Record<string, string>; notes: string[]
+}
+
+export interface ExtendedMainModel {
+  name: string
+  val_acc: number | null
+  val_loss: number | null
+  best_epoch: number | null
+  head_test_acc: number | null
+  test_acc: number
+  test_tta_acc: number | null
+  test_macro_f1: number | null
+  size_mb: number | null
+  cpu_ms: number | null
+}
+
+export interface KFoldSummary {
+  model?: string | null
+  split?: string | null
+  n_total: number
+  folds: number[]
+  mean: number
+  std: number
+  oof_macro_f1: number
+}
+
+export interface CalibrationMetric {
+  model: string
+  temperature: number
+  threshold: number
+  ece_test_before: number
+  ece_test_after: number
+  accepted_rate?: number | null
+  accepted_accuracy?: number | null
+}
+
+export interface CnnV2Metric {
+  test_acc: number
+  val_acc: number
+  epochs: number
+}
+
+export interface MultiSeedMetric {
+  model: string
+  acc_mean: number
+  acc_std: number
+  f1_mean: number
+  f1_std?: number | null
+  n_seeds?: number | null
+  ci95?: string | null
+  runs: number[][]
+}
+
+export interface ExtendedTestMetric {
+  n: number
+  acc: number
+  macro_f1: number
+  wilson_95_ci: [number, number]
+}
+
+export interface PhashCheckMetric {
+  near_pairs_le_5: number
+  bad_test_removed: number
+  clean_test_n: number
+  clean_acc: number
+  clean_macro_f1: number
+}
+
+export interface ExternalEvalMetric {
+  model: string
+  n: number
+  top1: number
+  top1_correct: number
+  top5: number
+  top5_correct: number
+  per_class: Record<string, string>
+}
+
+export interface AblationSummaryMetric {
+  model: string
+  n: number
+  acc_orig: number
+  acc_bg_only: number
+  acc_person_only: number
+  gradcam_in_person_mean: number
+}
+
+export interface AblationClassRow {
+  label: string
+  orig_ok: number
+  bg_ok: number
+  person_ok: number
+  gradcam_in_person: number
+}
+
+export interface ColorAblationConditionMetric {
+  accuracy: number
+  macro_f1: number
+  correct: number
+  total: number
+}
+
+export interface ColorAblationModelMetric {
+  name: string
+  checkpoint: string
+  rgb_orig: ColorAblationConditionMetric
+  grayscale: ColorAblationConditionMetric
+  rb_swap: ColorAblationConditionMetric
+  grayscale_drop_pp: number
+  rb_swap_drop_pp: number
+}
+
+export interface ColorAblationClassRow {
+  class_name: string
+  rgb_orig: number
+  grayscale: number
+  rb_swap: number
+  grayscale_drop_pp: number
+  rb_swap_drop_pp: number
+}
+
+export interface ColorAblationSummary {
+  n_test: number
+  num_classes: number
+  split: string
+  conditions: string[]
+  models: ColorAblationModelMetric[]
+  per_class_mobilenet_v2: ColorAblationClassRow[]
+  chart_image: string | null
+}
+
+export interface ExtendedInsights {
+  dataset: string
+  run_id?: string | null
+  test_lock_hash?: string | null
+  max_sim_to_train?: number | null
+  class_names: string[]
+  models: ExtendedMainModel[]
+  ensemble_test_acc: number | null
+  kfold: KFoldSummary | null
+  multi_seed: MultiSeedMetric[]
+  extended_test_20pct: ExtendedTestMetric | null
+  phash_check: PhashCheckMetric | null
+  external_eval: ExternalEvalMetric[]
+  ablation_deeplabv3: AblationSummaryMetric | null
+  ablation_per_class: AblationClassRow[]
+  gradcam_comparison_image: string | null
+  color_ablation: ColorAblationSummary | null
+  calibration?: CalibrationMetric | null
+  cnn_scratch_v2?: CnnV2Metric | null
 }
 
 export async function getInsights(signal?: AbortSignal): Promise<Insights> {
@@ -222,35 +394,80 @@ export async function getInsights(signal?: AbortSignal): Promise<Insights> {
   }
 }
 
-export async function scanFrames(files: Blob[], signal?: AbortSignal): Promise<ScanResult> {
+export async function getExtendedInsights(signal?: AbortSignal): Promise<ExtendedInsights | null> {
+  try {
+    const response = await fetch('/api/insights/extended', {
+      headers: { ...authHeaders() },
+      signal,
+    })
+    if (response.status === 404) return null
+    if (!response.ok) return null
+    return await response.json() as ExtendedInsights
+  } catch (error) {
+    if (signal?.aborted) throw error
+    return null
+  }
+}
+
+export async function scanFrames(
+  files: Blob[],
+  signal?: AbortSignal,
+  modelId?: string | null,
+): Promise<ScanResult> {
   if (files.length < 2 || files.length > 6) {
     throw new Error('Vui lòng gửi từ 2 đến 6 khung hình để quét.')
   }
   const body = new FormData()
   files.forEach((file, index) => body.append('files', file, `frame-${index + 1}.jpg`))
-  return postImages<ScanResult>('/api/scan', body, signal)
+  const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''
+  return postImages<ScanResult>(`/api/scan${query}`, body, signal)
+}
+
+export class ApiError extends Error {
+  readonly code?: string
+  readonly status?: number
+
+  constructor(message: string, options?: { code?: string; status?: number; cause?: unknown }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined)
+    this.name = 'ApiError'
+    this.code = options?.code
+    this.status = options?.status
+  }
+}
+
+const NON_RETRYABLE_FILE_CODES = new Set(['unsupported_format', 'invalid_image', 'file_too_large'])
+
+export function isNonRetryableFileError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  if (error.code && NON_RETRYABLE_FILE_CODES.has(error.code)) return true
+  return error.status === 413 || error.status === 415 || error.status === 422
 }
 
 async function postImages<T extends Prediction>(path: string, body: FormData, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch(path, { method: 'POST', body, signal })
+    const headers = authHeaders()
+    const init: RequestInit = Object.keys(headers).length
+      ? { method: 'POST', headers, body, signal }
+      : { method: 'POST', body, signal }
+    response = await fetch(path, init)
   } catch (error) {
     if (signal?.aborted) throw error
-    throw new Error('Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.', { cause: error })
+    throw new ApiError('Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.', { cause: error })
   }
 
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null)
     const detail = payload && typeof payload === 'object' && 'error' in payload ? payload.error : null
-    const code = detail && typeof detail === 'object' && 'code' in detail ? detail.code : null
+    const code = detail && typeof detail === 'object' && 'code' in detail && typeof detail.code === 'string' ? detail.code : undefined
     // The upload limit is configured by the server, never duplicated in the UI.
     if (code === 'file_too_large' || response.status === 413) {
-      throw new Error('Ảnh vượt quá giới hạn dung lượng của hệ thống. Vui lòng chọn ảnh nhỏ hơn.')
+      throw new ApiError('Ảnh vượt quá giới hạn dung lượng của hệ thống. Vui lòng chọn ảnh nhỏ hơn.', { code: code ?? 'file_too_large', status: response.status })
     }
-    throw new Error(typeof code === 'string' && errorMessages[code]
-      ? errorMessages[code]
-      : 'Chưa thể nhận diện ảnh. Vui lòng thử lại sau.')
+    throw new ApiError(
+      code && errorMessages[code] ? errorMessages[code] : 'Chưa thể nhận diện ảnh. Vui lòng thử lại sau.',
+      { code, status: response.status },
+    )
   }
 
   try {
@@ -306,12 +523,17 @@ export async function selectModel(modelId: string, signal?: AbortSignal): Promis
   return await response.json() as SelectModelResponse
 }
 
-export async function compareModels(image: Blob, signal?: AbortSignal): Promise<ModelComparisonResponse> {
+export async function compareModels(
+  image: Blob,
+  signal?: AbortSignal,
+  scope: 'primary' | 'all' = 'primary',
+): Promise<ModelComparisonResponse> {
   const body = new FormData()
   body.append('file', image, image instanceof File ? image.name : 'frame.jpg')
+  const url = scope === 'primary' ? '/api/models/compare?scope=primary' : '/api/models/compare'
   let response: Response
   try {
-    response = await fetch('/api/models/compare', {
+    response = await fetch(url, {
       method: 'POST',
       headers: { ...authHeaders() },
       body,
@@ -345,6 +567,9 @@ export interface BulkItem {
   top3: ClassConfidence[]
   folder: string
   error: string | null
+  original_label?: string | null
+  manual_override?: boolean
+  excluded?: boolean
 }
 
 export interface BulkStatus {
@@ -369,6 +594,8 @@ export interface BulkResultsQuery {
   sort: BulkSort
   offset: number
   limit: number
+  q?: string
+  excluded?: boolean
 }
 
 export interface BulkResults {
@@ -377,6 +604,22 @@ export interface BulkResults {
   offset: number
   limit: number
   summary: Pick<BulkStatus, 'total' | 'processed' | 'uncertain' | 'errors' | 'counts'>
+  representatives?: Record<string, number>
+  excluded_count?: number
+  classes?: string[]
+}
+
+export interface BulkItemPatchPayload {
+  label?: string
+  excluded?: boolean
+  reset?: boolean
+}
+
+export interface BulkItemPatchResponse {
+  item: BulkResultItem
+  summary: Pick<BulkStatus, 'total' | 'processed' | 'uncertain' | 'errors' | 'counts'>
+  representatives: Record<string, number>
+  excluded_count: number
 }
 
 function bulkError(payload: unknown, status: number): Error {
@@ -421,15 +664,31 @@ export function createBulkJob(
   })
 }
 
-async function bulkRequest(jobId: string, method: 'GET' | 'DELETE', signal?: AbortSignal, suffix = ''): Promise<Response> {
+async function bulkRequest(
+  jobId: string,
+  method: 'GET' | 'DELETE' | 'PATCH',
+  signal?: AbortSignal,
+  suffix = '',
+  jsonBody?: unknown,
+): Promise<Response> {
   let response: Response
+  const init: RequestInit = jsonBody !== undefined
+    ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(jsonBody), signal }
+    : { method, signal }
   try {
-    response = await fetch(`/api/bulk/${encodeURIComponent(jobId)}${suffix}`, { method, signal })
+    response = await fetch(`/api/bulk/${encodeURIComponent(jobId)}${suffix}`, init)
   } catch (error) {
     if (signal?.aborted) throw error
     throw new Error('Không thể kết nối. Vui lòng kiểm tra mạng và thử lại.', { cause: error })
   }
-  if (!response.ok) throw bulkError(await response.json().catch(() => null), response.status)
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null)
+    const detail = payload && typeof payload === 'object' && 'error' in payload ? payload.error : null
+    if (jsonBody !== undefined && detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+      throw new Error(detail.message)
+    }
+    throw bulkError(payload, response.status)
+  }
   return response
 }
 
@@ -455,11 +714,34 @@ export async function downloadBulkJob(jobId: string, signal?: AbortSignal): Prom
   }
 }
 
+export async function downloadBulkCsv(jobId: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await bulkRequest(jobId, 'GET', signal, '/csv')
+  try { return await response.blob() }
+  catch (error) {
+    if (signal?.aborted) throw error
+    throw new Error('Không thể xuất bảng CSV. Vui lòng kiểm tra mạng và thử lại.', { cause: error })
+  }
+}
+
+export async function updateBulkItem(
+  jobId: string,
+  index: number,
+  payload: BulkItemPatchPayload,
+  signal?: AbortSignal,
+): Promise<BulkItemPatchResponse> {
+  if (!Number.isInteger(index) || index < 0) throw new Error('Chỉ số ảnh không hợp lệ.')
+  const response = await bulkRequest(jobId, 'PATCH', signal, `/items/${index}`, payload)
+  try { return await response.json() as BulkItemPatchResponse }
+  catch (error) { throw new Error('Không đọc được kết quả cập nhật. Vui lòng thử lại.', { cause: error }) }
+}
+
 export async function getBulkResults(jobId: string, query: BulkResultsQuery, signal?: AbortSignal): Promise<BulkResults> {
   const params = new URLSearchParams({
     label: query.label, uncertain: String(query.uncertain), sort: query.sort,
     offset: String(query.offset), limit: String(query.limit),
   })
+  if (query.q && query.q.trim()) params.set('q', query.q.trim())
+  if (query.excluded) params.set('excluded', 'true')
   const response = await bulkRequest(jobId, 'GET', signal, `/results?${params}`)
   try { return await response.json() as BulkResults }
   catch (error) { throw new Error('Không đọc được kết quả phân loại. Vui lòng thử lại.', { cause: error }) }
@@ -593,7 +875,7 @@ export const getLibraryStats = (signal?: AbortSignal) =>
 export const ingestLibraryFolder = (folder: string) =>
   libraryJson<{ job_id: string }>('/api/library/ingest', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ folder }),
   })
 
@@ -668,13 +950,13 @@ export const setLibraryImageLabel = (imageId: number, label: string) =>
 export const deleteLibraryImage = (imageId: number) =>
   libraryJson<{ deleted: boolean; image_id: number }>(
     `/api/library/images/${imageId}`,
-    { method: 'DELETE' },
+    { method: 'DELETE', headers: { ...authHeaders() } },
   )
 
-export const triggerLibraryRetrain = (epochs = 3, activate = true) =>
+export const triggerLibraryRetrain = (epochs = 5, activate = true) =>
   libraryJson<{ job_id: string }>('/api/library/retrain', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ epochs, activate }),
   })
 
@@ -684,5 +966,11 @@ export const getLibraryModelVersions = (signal?: AbortSignal) =>
 export const promoteLibraryModelVersion = (version: string) =>
   libraryJson<{ active_version: string; versions: ModelVersionInfo[] }>(
     `/api/library/models/${encodeURIComponent(version)}/promote`,
-    { method: 'POST' },
+    { method: 'POST', headers: { ...authHeaders() } },
+  )
+
+export const pruneMissingLibraryImages = () =>
+  libraryJson<{ pruned: number; deleted_ids: number[] }>(
+    '/api/library/maintenance/prune-missing',
+    { method: 'POST', headers: { ...authHeaders() } },
   )

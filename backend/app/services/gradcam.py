@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 
 from app.core.errors import APIError
 from app.schemas import Explanation
-from app.services.inference import predict_image, preprocess_image
+from app.services.inference import predict_preprocessed_batch, preprocess_image
 
 
 @dataclass
@@ -31,7 +31,7 @@ def build_gradcam_graph(model: Any) -> tuple[Any, Any]:
     if bases:
         base = bases[-1]
         target = None
-        for layer_name in ("out_relu", "conv5_block3_out"):
+        for layer_name in ("out_relu", "conv5_block3_out", "layer4_1_out"):
             try:
                 target = base.get_layer(layer_name)
                 break
@@ -93,8 +93,8 @@ def explain_image(
     import tensorflow as tf
 
     started = perf_counter_ns()
-    prediction = predict_image(data, model, labels, threshold, preprocess=preprocess)
     batch = preprocess_image(data, preprocess=preprocess)
+    prediction = predict_preprocessed_batch(batch, model, labels, threshold, started_ns=started)
     conv_model, classifier_model = build_gradcam_graph(model)
     target_index = labels.index(prediction.label)
     with tf.GradientTape() as tape:
@@ -115,8 +115,18 @@ def explain_image(
     # Display resizing only: preserve orientation/aspect; PNG base64 stays <1 MB
     # even for noisy RGB images (448*448*3 plus PNG/base64 overhead).
     original.thumbnail((448, 448), Image.Resampling.LANCZOS)
-    resized = np.asarray(Image.fromarray(heatmap).resize(original.size, Image.Resampling.BILINEAR))
-    overlay = np.uint8(np.asarray(original) * 0.6 + jet_colors(resized) * 0.4)
+    resized = np.clip(
+        np.asarray(Image.fromarray(heatmap).resize(original.size, Image.Resampling.BICUBIC)),
+        0.0,
+        1.0,
+    )
+    # Threshold background noise to avoid washing out the original photo with a blue tint.
+    # Pixels with heatmap < 0.10 keep 100% original photo. Higher activations smoothly ramp up to vivid alpha 0.82.
+    threshold_val = 0.10
+    alpha = np.clip((resized - threshold_val) / (1.0 - threshold_val), 0.0, 1.0)[..., np.newaxis] * 0.82
+    orig_arr = np.asarray(original, dtype=np.float32)
+    jet_arr = jet_colors(resized).astype(np.float32)
+    overlay = np.uint8(orig_arr * (1.0 - alpha) + jet_arr * alpha)
     buffer = BytesIO()
     Image.fromarray(overlay).save(buffer, format="PNG")
     explanation = Explanation(

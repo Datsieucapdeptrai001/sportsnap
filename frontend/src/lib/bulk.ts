@@ -11,6 +11,8 @@ export interface BulkView {
   uncertain: boolean
   sort: BulkSort
   page: number
+  q?: string
+  excluded?: boolean
 }
 
 export const initialBulkView: BulkView = { label: '', uncertain: false, sort: 'confidence_desc', page: 1 }
@@ -20,11 +22,21 @@ export function changeBulkFilters(view: BulkView, change: Partial<Omit<BulkView,
 }
 
 export function toggleBulkLabel(view: BulkView, label: string): BulkView {
-  return changeBulkFilters(view, { label: view.label === label ? '' : label })
+  const nextLabel = view.label === label ? '' : label
+  return changeBulkFilters(view, view.excluded ? { label: nextLabel, excluded: false } : { label: nextLabel })
 }
 
 export function bulkResultsQuery(view: BulkView): BulkResultsQuery {
-  return { label: view.label, uncertain: view.uncertain, sort: view.sort, offset: (Math.max(1, view.page) - 1) * BULK_PAGE_SIZE, limit: BULK_PAGE_SIZE }
+  const query: BulkResultsQuery = {
+    label: view.label,
+    uncertain: view.uncertain,
+    sort: view.sort,
+    offset: (Math.max(1, view.page) - 1) * BULK_PAGE_SIZE,
+    limit: BULK_PAGE_SIZE,
+  }
+  if (view.q && view.q.trim()) query.q = view.q.trim()
+  if (view.excluded) query.excluded = true
+  return query
 }
 
 export function bulkPagination(total: number, requestedPage: number) {

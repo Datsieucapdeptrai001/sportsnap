@@ -13,6 +13,8 @@ from app.schemas import ClassConfidence, FramePrediction, Prediction, ScanResult
 
 SUPPORTED_FORMATS = frozenset({"JPEG", "PNG", "WEBP"})
 SUPPORTED_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+RESNET18_IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+RESNET18_IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
 class Classifier(Protocol):
@@ -54,6 +56,8 @@ def preprocess_image(data: bytes, preprocess: str = "mobilenet_v2") -> NDArray[n
         from tensorflow.keras.applications.resnet50 import preprocess_input
 
         processed = preprocess_input(pixels)
+    elif preprocess == "resnet18":
+        processed = (pixels / np.float32(255.0) - RESNET18_IMAGENET_MEAN) / RESNET18_IMAGENET_STD
     elif preprocess == "none":
         processed = pixels
     else:
@@ -72,15 +76,14 @@ def get_confidence_tier(confidence: float, tau_high: float = 0.75, tau_low: floa
         return "uncertain", "Chưa chắc"
 
 
-def predict_image(
-    data: bytes,
+def predict_preprocessed_batch(
+    batch: NDArray[np.float32],
     model: Classifier,
     labels: list[str],
     threshold: float,
-    preprocess: str = "mobilenet_v2",
+    started_ns: int | None = None,
 ) -> Prediction:
-    started = perf_counter_ns()
-    batch = preprocess_image(data, preprocess=preprocess)
+    started = started_ns if started_ns is not None else perf_counter_ns()
     outputs = np.asarray(model.predict(batch, verbose=0))
     if (
         outputs.shape != (1, len(labels))
@@ -104,6 +107,18 @@ def predict_image(
         threshold=threshold,
         latency_ms=(perf_counter_ns() - started) // 1_000_000,
     )
+
+
+def predict_image(
+    data: bytes,
+    model: Classifier,
+    labels: list[str],
+    threshold: float,
+    preprocess: str = "mobilenet_v2",
+) -> Prediction:
+    started = perf_counter_ns()
+    batch = preprocess_image(data, preprocess=preprocess)
+    return predict_preprocessed_batch(batch, model, labels, threshold, started_ns=started)
 
 
 def predict_frames(

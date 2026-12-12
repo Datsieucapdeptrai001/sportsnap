@@ -23,9 +23,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.api.scan import read_image  # noqa: E402
+from app.core.auth import require_dev_token  # noqa: E402
 from app.core.errors import APIError  # noqa: E402
 from sportsnap_lib.config import LibrarySettings  # noqa: E402
-from sportsnap_lib.db import init_db, set_image_label, utc_now_iso  # noqa: E402
+from sportsnap_lib.db import connect_db, init_db, set_image_label, utc_now_iso  # noqa: E402
 from sportsnap_lib.dedup import list_dup_groups, run_dedup, set_group_decision  # noqa: E402
 from sportsnap_lib.embedder import FastEmbedClipEmbedder  # noqa: E402
 from sportsnap_lib.ingest import ingest_directory, ingest_paths, update_job  # noqa: E402
@@ -58,7 +59,7 @@ class SetLabelRequest(BaseModel):
 
 
 class RetrainRequest(BaseModel):
-    epochs: int = Field(default=3, ge=1, le=10)
+    epochs: int = Field(default=5, ge=1, le=10)
     activate: bool = True
     in_place: bool = True
 
@@ -177,6 +178,7 @@ def library_stats(request: Request) -> dict[str, Any]:
 
 @router.post("/ingest")
 async def start_ingest_folder(request: Request, body: IngestFolderRequest) -> dict[str, str]:
+    require_dev_token(request)
     rt = _get_runtime(request)
     base_dir = request.app.state.settings.BASE_DIR.resolve()
     raw_folder = Path(body.folder)
@@ -191,25 +193,27 @@ async def start_ingest_folder(request: Request, body: IngestFolderRequest) -> di
         update_job(rt.conn, job_id, state="queued", progress=0.0, message="Đang chuẩn bị nạp ảnh...")
 
     def _run() -> None:
-        with rt.db_lock:
-            try:
-                ingest_directory(
-                    target,
-                    rt.conn,
-                    rt.settings,
-                    embedder=rt.embedder,
-                    index=rt.index,
-                    job_id=job_id,
-                )
-            except Exception as exc:
-                update_job(
-                    rt.conn,
-                    job_id,
-                    state="error",
-                    progress=1.0,
-                    message="Nạp ảnh thất bại.",
-                    error=str(exc),
-                )
+        worker_conn = connect_db(rt.settings.db_path)
+        try:
+            ingest_directory(
+                target,
+                worker_conn,
+                rt.settings,
+                embedder=rt.embedder,
+                index=rt.index,
+                job_id=job_id,
+            )
+        except Exception as exc:
+            update_job(
+                worker_conn,
+                job_id,
+                state="error",
+                progress=1.0,
+                message="Nạp ảnh thất bại.",
+                error=str(exc),
+            )
+        finally:
+            worker_conn.close()
 
     rt.executor.submit(_run)
     return {"job_id": job_id}
@@ -242,25 +246,27 @@ async def start_ingest_upload(
         update_job(rt.conn, job_id, state="queued", progress=0.0, message="Đang chuẩn bị nạp ảnh tải lên...")
 
     def _run() -> None:
-        with rt.db_lock:
-            try:
-                ingest_paths(
-                    saved_paths,
-                    rt.conn,
-                    rt.settings,
-                    embedder=rt.embedder,
-                    index=rt.index,
-                    job_id=job_id,
-                )
-            except Exception as exc:
-                update_job(
-                    rt.conn,
-                    job_id,
-                    state="error",
-                    progress=1.0,
-                    message="Nạp ảnh thất bại.",
-                    error=str(exc),
-                )
+        worker_conn = connect_db(rt.settings.db_path)
+        try:
+            ingest_paths(
+                saved_paths,
+                worker_conn,
+                rt.settings,
+                embedder=rt.embedder,
+                index=rt.index,
+                job_id=job_id,
+            )
+        except Exception as exc:
+            update_job(
+                worker_conn,
+                job_id,
+                state="error",
+                progress=1.0,
+                message="Nạp ảnh thất bại.",
+                error=str(exc),
+            )
+        finally:
+            worker_conn.close()
 
     rt.executor.submit(_run)
     return {"job_id": job_id}
@@ -510,6 +516,7 @@ def library_review_queue(
 
 @router.delete("/images/{image_id}")
 def library_delete_image(request: Request, image_id: int) -> dict[str, Any]:
+    require_dev_token(request)
     rt = _get_runtime(request)
     with rt.db_lock:
         exists = rt.conn.execute("SELECT id FROM images WHERE id = ?", (image_id,)).fetchone()
@@ -517,7 +524,27 @@ def library_delete_image(request: Request, image_id: int) -> dict[str, Any]:
             raise APIError(404, "image_not_found", "Không tìm thấy ảnh.")
         rt.conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
         rt.conn.commit()
+        if rt.index.remove(image_id):
+            rt.index.save(rt.settings.index_dir)
     return {"deleted": True, "image_id": image_id}
+
+
+@router.post("/maintenance/prune-missing")
+def library_prune_missing(request: Request) -> dict[str, Any]:
+    """Remove library DB rows pointing to missing image/thumbnail files and sync the vector index."""
+    from sportsnap_lib.db import prune_missing_images
+
+    require_dev_token(request)
+    rt = _get_runtime(request)
+    with rt.db_lock:
+        deleted_ids = prune_missing_images(rt.conn, rt.settings.project_root, rt.settings.thumbs_dir)
+        index_dirty = False
+        for image_id in deleted_ids:
+            if rt.index.remove(image_id):
+                index_dirty = True
+        if index_dirty:
+            rt.index.save(rt.settings.index_dir)
+    return {"pruned": len(deleted_ids), "deleted_ids": deleted_ids}
 
 
 @router.post("/images/{image_id}/label")
@@ -535,6 +562,7 @@ def library_set_label(
 
 @router.post("/retrain")
 def library_retrain(request: Request, body: RetrainRequest) -> dict[str, str]:
+    require_dev_token(request)
     rt = _get_runtime(request)
     with rt.db_lock:
         human_count = int(
@@ -553,27 +581,29 @@ def library_retrain(request: Request, body: RetrainRequest) -> dict[str, str]:
         update_job(rt.conn, job_id, state="queued", progress=0.0, message="Đang chờ huấn luyện lại...")
 
     def _run() -> None:
-        with rt.db_lock:
-            try:
-                rec = retrain_from_corrections(
-                    rt.conn,
-                    rt.settings,
-                    epochs=body.epochs,
-                    activate=body.activate,
-                    in_place=body.in_place,
-                    job_id=job_id,
-                )
-                if body.activate or body.in_place:
-                    _apply_version_to_app(request, rec)
-            except Exception as exc:
-                update_job(
-                    rt.conn,
-                    job_id,
-                    state="error",
-                    progress=1.0,
-                    message="Huấn luyện lại thất bại.",
-                    error=str(exc),
-                )
+        worker_conn = connect_db(rt.settings.db_path)
+        try:
+            rec = retrain_from_corrections(
+                worker_conn,
+                rt.settings,
+                epochs=body.epochs,
+                activate=body.activate,
+                in_place=body.in_place,
+                job_id=job_id,
+            )
+            if body.activate or body.in_place:
+                _apply_version_to_app(request, rec)
+        except Exception as exc:
+            update_job(
+                worker_conn,
+                job_id,
+                state="error",
+                progress=1.0,
+                message="Huấn luyện lại thất bại.",
+                error=str(exc),
+            )
+        finally:
+            worker_conn.close()
 
     rt.executor.submit(_run)
     return {"job_id": job_id}
@@ -583,11 +613,17 @@ def _apply_version_to_app(request: Request, rec: ModelVersionRecord) -> None:
     from app.main import load_keras_model
 
     labels = json.loads(rec.labels_path.read_text(encoding="utf-8"))
+    current_labels = getattr(request.app.state, "labels", None)
+    if current_labels and list(labels) != list(current_labels):
+        raise ValueError(
+            "Model version labels do not match active application labels; refusing to apply stale checkpoint."
+        )
     model = load_keras_model(rec.checkpoint_path)
     with request.app.state.model_lock:
         request.app.state.model = model
         request.app.state.labels = labels
         request.app.state.preprocess = rec.preprocess
+        request.app.state.active_model_id = "resnet50_finetune"
         request.app.state.model_reason = None
         cache = getattr(request.app.state, "loaded_models", None)
         if isinstance(cache, dict):
@@ -607,6 +643,7 @@ def library_model_versions(request: Request) -> dict[str, Any]:
 @router.post("/models/{version}/promote")
 @router.post("/models/{version}/rollback")
 async def library_promote_version(request: Request, version: str) -> dict[str, Any]:
+    require_dev_token(request)
     rt = _get_runtime(request)
 
     def _promote() -> dict[str, Any]:

@@ -1,284 +1,329 @@
-import { useEffect, useState } from 'react'
-import { Check, CircleCheck, Edit3, Lightbulb, TriangleAlert } from 'lucide-react'
-import { toast } from 'sonner'
+import { Ban, Box, Camera, Check, CircleCheck, Cpu, Crop, Edit3, ImageUp, Lightbulb, RotateCcw, TriangleAlert } from 'lucide-react'
+import { Button } from './ui/button'
 import { Progress } from './ui/progress'
 import type { Prediction, ScanResult } from '../lib/api'
-import { submitCorrection, undoCorrection } from '../lib/api'
-import { SportArButton } from './sport-ar-button'
-import { ExplainButton } from './explain-button'
+import { OUT_OF_SCOPE_AR_MESSAGE, getArAvailability, resolvePredictionForAr, topSportSuggestions } from '../lib/ar'
+import { sports3d } from '../lib/sports3d'
 import { ConfidenceLanes } from './confidence-lanes'
-import { CorrectSportDialog } from './correct-sport-dialog'
 import { sportNameVi } from '../lib/sport-names'
 import { cn } from '../lib/utils'
 
-const percentage = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 })
-
-async function computeSha1(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer()
-  const hashBuffer = await crypto.subtle.digest('SHA-1', buffer)
-  const hashArray = Array.from(new Uint8Array(hashBuffer))
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onloadend = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(blob)
-  })
+function formatPercent(value: number, maxFraction = 1): string {
+  return `${(value * 100).toLocaleString('vi-VN', { maximumFractionDigits: maxFraction })}%`
 }
 
 export function PredictionCard({
   result,
-  image = null,
-  onOpenAr,
-  onLabelChange,
+  confirmedLabel = null,
+  modelName = null,
+  onSelectSport,
+  onResetSport,
+  onOpenOtherSports,
+  onOpenGamePage,
+  onRetryCapture,
+  onCropImage,
+  onOpenRulesTab,
 }: {
   result: Prediction | ScanResult
-  image?: Blob | null
-  onOpenAr?: () => void
-  onLabelChange?: (newLabel: string) => void
+  confirmedLabel?: string | null
+  modelName?: string | null
+  onSelectSport?: (newLabel: string) => void
+  onResetSport?: () => void
+  onOpenOtherSports?: () => void
+  onOpenGamePage?: (sport: string) => void
+  onRetryCapture?: () => void
+  onCropImage?: () => void
+  onOpenRulesTab?: () => void
 }) {
-  const [currentLabel, setCurrentLabel] = useState<string>(result.label)
-  const [explainOpen, setExplainOpen] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [isCorrected, setIsCorrected] = useState(false)
   const camera = 'agreement' in result
 
-  useEffect(() => {
-    setCurrentLabel(result.label)
-    setIsCorrected(false)
-  }, [result])
+  const resolved = resolvePredictionForAr(result, confirmedLabel) ?? {
+    label: result.label,
+    is_uncertain: result.is_uncertain,
+    needsConfirmation: result.is_uncertain,
+    confirmedByUser: false,
+  }
+  const outOfScope = Boolean(resolved.outOfScope)
+  const currentLabel = resolved.label
+  const needsConfirmation = resolved.needsConfirmation
+  const confirmedByUser = resolved.confirmedByUser
+  const isCorrected = confirmedByUser && currentLabel !== result.label
+  const arAvailability = getArAvailability(currentLabel, resolved.is_uncertain, sports3d)
 
   const conf = result.confidence
-  const tier = conf >= 0.75 ? 'certain' : conf >= 0.4 ? 'likely' : 'uncertain'
-  const uncertain = result.is_uncertain
-
-  const tierConfig = {
-    certain: {
-      text: 'Chắc chắn',
-      badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-      icon: CircleCheck,
-    },
-    likely: {
-      text: 'Có thể là…',
-      badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
-      icon: Lightbulb,
-    },
-    uncertain: {
-      text: 'Chưa chắc',
-      badgeClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30',
-      icon: TriangleAlert,
-    },
-  }[tier]
-
-  const TierIcon = tierConfig.icon
-
-  const alternatives = (result.top3 || [])
-    .filter((item) => item.label !== currentLabel)
-    .slice(0, 2)
-
-  const handleCorrect = async (newLabel: string) => {
-    if (newLabel === currentLabel) return
-    const prev = currentLabel
-    setCurrentLabel(newLabel)
-    setIsCorrected(true)
-    onLabelChange?.(newLabel)
-
-    let sha1 = 'scan-' + Date.now()
-    let b64: string | undefined
-    if (image) {
-      try {
-        sha1 = await computeSha1(image)
-        b64 = await blobToBase64(image)
-      } catch {
-        // Fallback sha1
+  const badgeConfig = outOfScope
+    ? {
+        text: 'Ngoài phạm vi 20 môn',
+        badgeClass: 'bg-warning-surface text-warning border-warning-line',
+        icon: Ban,
       }
-    }
-
-    try {
-      const record = await submitCorrection({
-        image_sha1: sha1,
-        image_base64: b64,
-        previous_label: prev,
-        predicted_label: result.label,
-        corrected_label: newLabel,
-        confidence: result.confidence,
-      })
-
-      toast.success(`Đã sửa môn thành ${sportNameVi(newLabel)}`, {
-        action: {
-          label: 'Hoàn tác',
-          onClick: async () => {
-            try {
-              await undoCorrection({ correction_id: record.id })
-              setCurrentLabel(prev)
-              setIsCorrected(prev !== result.label)
-              onLabelChange?.(prev)
-              toast.info(`Đã hoàn tác về ${sportNameVi(prev)}.`)
-            } catch {
-              toast.error('Không thể hoàn tác.')
+    : isCorrected
+      ? {
+          text: 'Đã gán nhãn đúng',
+          badgeClass: 'bg-primary/15 text-primary border-primary/35',
+          icon: Edit3,
+        }
+      : confirmedByUser
+        ? {
+            text: 'Đã xác nhận',
+            badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
+            icon: CircleCheck,
+          }
+        : needsConfirmation
+          ? {
+              text: `Chưa chắc chắn · ${formatPercent(conf)}`,
+              badgeClass: 'bg-warning-surface text-warning border-warning-line',
+              icon: TriangleAlert,
             }
-          },
-        },
-      })
-    } catch {
-      toast.error('Không thể lưu nhãn sửa lúc này.')
-    }
-  }
+          : {
+              text: `Chắc chắn · ${formatPercent(conf)}`,
+              badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
+              icon: CircleCheck,
+            }
 
-  const handleConfirmCorrect = () => {
-    toast.success(`Cảm ơn bạn đã xác nhận môn ${sportNameVi(currentLabel)}!`, {
-      icon: <CircleCheck className="text-emerald-500" size={16} />,
-    })
-  }
+  const BadgeIcon = badgeConfig.icon
+  const suggestions = topSportSuggestions(result)
+  const matchedCorrectedProb = isCorrected ? result.top3.find((item) => item.label === currentLabel)?.confidence : undefined
 
   return (
     <section
       aria-label="Kết quả nhận diện"
       className={cn(
-        'surface-enter rounded-2xl border bg-card/90 backdrop-blur-md shadow-sm',
-        tier === 'uncertain' ? 'border-warning-line/60 bg-warning-surface/40' : 'border-border',
+        'surface-enter rounded-3xl border bg-card/95 backdrop-blur-md shadow-sm',
+        needsConfirmation || outOfScope ? 'border-warning-line/70 bg-warning-surface/40' : 'border-border',
       )}
     >
       <div className="p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold',
-              tierConfig.badgeClass,
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums sm:text-sm',
+              badgeConfig.badgeClass,
             )}
           >
-            <TierIcon size={14} aria-hidden="true" />
-            {tierConfig.text} · {percentage.format(conf)}
+            <BadgeIcon size={15} aria-hidden="true" />
+            {badgeConfig.text}
           </span>
-          {isCorrected && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-              <Check size={12} /> Đã sửa nhãn
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {modelName && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-lane px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <Cpu size={12} aria-hidden="true" />
+                {modelName}
+              </span>
+            )}
+            {isCorrected && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                <Check size={13} aria-hidden="true" /> AI gốc: {sportNameVi(result.label)} ({formatPercent(conf)})
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+            {needsConfirmation && (
+              <p className="text-sm font-medium text-warning">
+                Dự đoán hàng đầu của AI (dưới ngưỡng {formatPercent(result.threshold, 0)})
+              </p>
+            )}
+            <h2 className="mt-0.5 break-words font-display text-3xl leading-tight font-extrabold tracking-tight sm:text-4xl lg:text-[2.6rem]">
+              {outOfScope ? 'Ảnh không thuộc 20 môn thể thao' : sportNameVi(currentLabel)}
+            </h2>
+          </div>
+
+          <div className="shrink-0 text-right">
+            <p className="text-xs font-medium text-muted-foreground">Độ tin cậy</p>
+            <p
+              className={cn(
+                'text-2xl font-extrabold tabular-nums sm:text-3xl',
+                result.is_uncertain || isCorrected || outOfScope ? 'text-warning' : 'text-primary',
+              )}
+            >
+              {formatPercent(result.confidence)}
+            </p>
+          </div>
         </div>
 
         <div className="mt-4">
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight break-words capitalize">
-            {sportNameVi(currentLabel)}
-          </h2>
-          <p className="mt-0.5 text-xs font-medium uppercase tracking-widest text-muted-foreground">
-            {currentLabel}
-          </p>
-        </div>
-
-        {/* 2 Alternative chips for 1-click correction */}
-        {alternatives.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Gợi ý khác:</span>
-            {alternatives.map((alt) => (
-              <button
-                key={alt.label}
-                type="button"
-                onClick={() => void handleCorrect(alt.label)}
-                title={`Bấm để chọn ${sportNameVi(alt.label)}`}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-3 py-1 text-xs font-medium text-foreground hover:border-primary hover:bg-primary/10 transition-colors"
-              >
-                <span>{sportNameVi(alt.label)}</span>
-                <span className="text-[11px] text-muted-foreground tabular-nums">
-                  {percentage.format(alt.confidence)}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Action Buttons: Đúng rồi & Sửa lại môn này */}
-        <div className="mt-5 flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleConfirmCorrect}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-          >
-            <Check size={14} /> Đúng rồi
-          </button>
-          <button
-            type="button"
-            onClick={() => setDialogOpen(true)}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-medium text-foreground hover:bg-muted hover:border-primary/50 transition-colors"
-          >
-            <Edit3 size={14} /> Sửa lại môn này
-          </button>
-        </div>
-
-        <div className="mt-6 border-t border-border/60 pt-5">
-          <div className="mb-2 flex items-baseline justify-between gap-4">
-            <span className="text-xs font-medium text-muted-foreground">Mức độ tin cậy</span>
-            <span
-              className={cn(
-                'text-xl font-bold tabular-nums',
-                tier === 'certain' ? 'text-primary' : tier === 'likely' ? 'text-amber-500' : 'text-muted-foreground',
-              )}
-            >
-              {percentage.format(result.confidence)}
-            </span>
-          </div>
           <Progress
             value={result.confidence * 100}
             label="Độ tin cậy"
             marker={result.threshold * 100}
-            className={tier === 'uncertain' ? 'bg-warning-bar' : undefined}
+            className={result.is_uncertain ? 'bg-warning-bar' : undefined}
           />
-          <p className="mt-2 text-xs text-muted-foreground">
-            Vạch chuẩn xác nhận: {percentage.format(result.threshold)}.
-          </p>
+          {isCorrected ? (
+            <p className="mt-2 text-xs text-muted-foreground tabular-nums sm:text-sm">
+              Xác suất AI cho môn bạn gán ({sportNameVi(currentLabel)}):{' '}
+              <strong>{matchedCorrectedProb !== undefined ? formatPercent(matchedCorrectedProb) : 'ngoài Top 3'}</strong>.
+            </p>
+          ) : (
+            <p className="mt-2 text-xs text-muted-foreground tabular-nums sm:text-sm">
+              Ngưỡng an toàn: {formatPercent(result.threshold, 0)} · Thời gian xử lý: {result.latency_ms} ms
+            </p>
+          )}
         </div>
 
         {camera && (
-          <p className="mt-4 text-xs text-muted-foreground">
-            Khớp giữa các khung hình:{' '}
+          <p className="mt-2.5 text-xs text-muted-foreground sm:text-sm">
+            Độ đồng thuận giữa các khung hình:{' '}
             <span className="font-semibold text-foreground tabular-nums">
-              {percentage.format(result.agreement)}
+              {formatPercent(result.agreement)}
             </span>{' '}
-            trong <span className="tabular-nums">{result.per_frame.length}</span> khung
+            (<span className="tabular-nums">{result.per_frame.length}</span> khung)
           </p>
         )}
 
-        {tier === 'uncertain' && (
-          <div className="mt-5 flex gap-3 rounded-xl border border-warning-line/60 bg-card/70 p-3.5 text-xs leading-relaxed">
-            <Lightbulb size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
-            <p>
-              Độ tin cậy thấp hơn ngưỡng {percentage.format(result.threshold)}. Hãy chọn một trong các gợi ý ở trên hoặc bấm &ldquo;Sửa lại môn này&rdquo; để gắn nhãn chuẩn xác.
-            </p>
+        {/* Top-3 predictions directly under main result */}
+        <div className="mt-5 border-t border-border/60 pt-4">
+          <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:text-sm">
+            Top-3 dự đoán của mô hình
+          </h3>
+          <ConfidenceLanes predictions={result.top3} uncertain={result.is_uncertain} />
+        </div>
+
+        {/* Uncertainty prompt (<60%) with 3 quick sport suggestions */}
+        {!outOfScope && (needsConfirmation || confirmedByUser) && (
+          <div className="mt-5 space-y-3 rounded-2xl border border-warning-line/80 bg-warning-surface/75 p-4">
+            <div className="flex items-start gap-2.5">
+              <Lightbulb size={18} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-foreground sm:text-base">
+                  {needsConfirmation ? 'AI chưa chắc, bạn giúp chọn môn đúng nhé' : `Đã chọn môn: ${sportNameVi(currentLabel)}`}
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                  {needsConfirmation
+                    ? 'Chọn 1 trong 3 gợi ý bên dưới để xác nhận môn đúng, xem luật thi đấu và mở trải nghiệm 3D.'
+                    : 'Bạn có thể mở Xem luật / Trải nghiệm 3D cho môn vừa chọn hoặc khôi phục lại dự đoán gốc của AI.'}
+                </p>
+              </div>
+            </div>
+
+            {needsConfirmation && onSelectSport && (
+              <div aria-label="Ba gợi ý môn thể thao" data-uncertain-suggestions="true" className="grid gap-2 sm:grid-cols-3">
+                {suggestions.slice(0, 3).map((alt, index) => (
+                  <button
+                    key={alt.label}
+                    type="button"
+                    onClick={() => onSelectSport(alt.label)}
+                    className="inline-flex min-h-11 items-center justify-between gap-2 rounded-xl border border-warning-line bg-card px-3 py-2 text-left text-sm font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary/10"
+                  >
+                    <span className="truncate">
+                      <span className="mr-1 text-warning tabular-nums">{index + 1}.</span>
+                      {sportNameVi(alt.label)}
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-muted-foreground tabular-nums">
+                      {formatPercent(alt.confidence)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {needsConfirmation && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {!camera && onCropImage && (
+                  <Button type="button" variant="outline" onClick={onCropImage} className="min-h-10 bg-card text-xs">
+                    <Crop size={14} aria-hidden="true" /> Cắt gọn ảnh
+                  </Button>
+                )}
+                {onRetryCapture && (
+                  <Button type="button" variant="outline" onClick={onRetryCapture} className="min-h-10 bg-card text-xs">
+                    {camera ? <><Camera size={14} aria-hidden="true" /> Chụp lại</> : <><ImageUp size={14} aria-hidden="true" /> Chọn ảnh khác</>}
+                  </Button>
+                )}
+                {onOpenRulesTab && (
+                  <button
+                    type="button"
+                    onClick={onOpenRulesTab}
+                    className="ml-auto text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+                  >
+                    Xem 20 môn hỗ trợ →
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
-      </div>
 
-      <div
-        className={cn(
-          'border-t px-5 pt-5 pb-5 sm:px-6 sm:pb-6',
-          tier === 'uncertain' ? 'border-warning-line/40' : 'border-border/60',
+        {isCorrected && onResetSport && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs">
+            <span className="text-muted-foreground">
+              Dự đoán gốc của AI: <strong className="text-foreground">{sportNameVi(result.label)}</strong>{' '}
+              (<span className="tabular-nums">{formatPercent(result.confidence)}</span>)
+            </span>
+            <button
+              type="button"
+              onClick={onResetSport}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Khôi phục AI
+            </button>
+          </div>
         )}
-      >
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Ba dự đoán hàng đầu từ mô hình
-        </h3>
-        <ConfidenceLanes predictions={result.top3} uncertain={uncertain} />
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 sm:items-start">
-          <ExplainButton image={image} camera={camera} onOpenChange={setExplainOpen} />
-          <SportArButton
-            label={currentLabel}
-            confidence={result.confidence}
-            isUncertain={uncertain}
-            otherDialogOpen={explainOpen}
-            onOpen={onOpenAr}
-          />
-        </div>
-      </div>
 
-      <CorrectSportDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        currentLabel={currentLabel}
-        onSelect={(newLabel) => void handleCorrect(newLabel)}
-      />
+        {outOfScope && (
+          <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-warning-line/70 bg-card/85 p-3.5 text-xs leading-relaxed">
+            <p className="text-muted-foreground">
+              Mô hình AI được huấn luyện trên 20 môn thể thao nên xuất ra lớp gần nhất là{' '}
+              <strong className="text-foreground">{sportNameVi(result.label)}</strong> ({formatPercent(result.confidence)}).
+            </p>
+            {onResetSport && (
+              <div>
+                <button
+                  type="button"
+                  onClick={onResetSport}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Khôi phục dự đoán AI
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Action row: single secondary button "Xem luật / Trải nghiệm 3D" + edit label */}
+        <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-border/60 pt-4">
+          {!needsConfirmation && !confirmedByUser && !outOfScope && onSelectSport && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onSelectSport(currentLabel)}
+              className="min-h-11 border-emerald-500/35 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              <Check size={16} aria-hidden="true" /> Đúng rồi
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!arAvailability.enabled}
+            onClick={() => onOpenGamePage?.(currentLabel)}
+            className="min-h-11 flex-1 border-primary/35 bg-primary-soft px-4 text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
+          >
+            <Box size={16} aria-hidden="true" />
+            Xem luật / Trải nghiệm 3D
+          </Button>
+          {onOpenOtherSports && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 px-4 text-sm"
+              onClick={onOpenOtherSports}
+            >
+              <Edit3 size={16} aria-hidden="true" />
+              Đổi môn
+            </Button>
+          )}
+        </div>
+
+        {(outOfScope || (!arAvailability.enabled && arAvailability.message)) && (
+          <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+            {outOfScope ? OUT_OF_SCOPE_AR_MESSAGE : arAvailability.message}
+          </p>
+        )}
+      </div>
     </section>
   )
 }

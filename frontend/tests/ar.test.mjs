@@ -1,13 +1,24 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createViewerLoader, getArAvailability, getCameraOverlayAsset, modelLoadProgress, modelSource, readAutoOpenArPreference, saveAutoOpenArPreference } from '../src/lib/ar.ts'
+import {
+  UNCERTAIN_AR_MESSAGE,
+  createViewerLoader,
+  getArAvailability,
+  getCameraOverlayAsset,
+  modelLoadProgress,
+  modelSource,
+  readAutoOpenArPreference,
+  resolvePredictionForAr,
+  saveAutoOpenArPreference,
+  topSportSuggestions,
+} from '../src/lib/ar.ts'
 import { splitSportLabel, sportNamesVi, sportNameVi } from '../src/lib/sport-names.ts'
 
 const manifest = JSON.parse(readFileSync(new URL('../public/models/manifest.json', import.meta.url), 'utf8'))
 const assets = Object.fromEntries(Object.entries(manifest.models).map(([label, model]) => [label, { glb: `/models/${model.file}` }]))
 
-test('Vietnamese display names cover all 24 manifest and training labels', () => {
+test('Vietnamese display names cover all 26 manifest and training labels', () => {
   const labels = JSON.parse(readFileSync(new URL('../../backend/models/labels.json', import.meta.url), 'utf8'))
   assert.equal(labels.length, 20)
   for (const label of labels) assert.ok(Object.hasOwn(sportNamesVi, label), label)
@@ -16,6 +27,7 @@ test('Vietnamese display names cover all 24 manifest and training labels', () =>
     assert.ok(sportNameVi(label).length > 0)
     assert.notEqual(sportNameVi(label), label)
   }
+  assert.equal(sportNameVi('american football'), 'Bóng bầu dục Mỹ')
   assert.equal(sportNameVi('archery'), 'Bắn cung')
   assert.equal(sportNameVi('boxing'), 'Quyền anh')
   assert.equal(sportNameVi('tennis'), 'Quần vợt')
@@ -30,17 +42,18 @@ test('Vietnamese display names cover all 24 manifest and training labels', () =>
   assert.equal(sportNameVi('constructor'), 'constructor')
 })
 
-test('camera overlay shows the top-1 model for any result while the switch is on', () => {
+test('camera overlay shows the model only for certain results while the switch is on', () => {
   for (const label of Object.keys(assets)) {
     assert.equal(getCameraOverlayAsset({ label, is_uncertain: false }, true, assets), assets[label])
-    assert.equal(getCameraOverlayAsset({ label, is_uncertain: true }, true, assets), assets[label])
+    assert.equal(getCameraOverlayAsset({ label, is_uncertain: true }, true, assets), null)
     assert.equal(getCameraOverlayAsset({ label, is_uncertain: false }, false, assets), null)
   }
   assert.deepEqual(getCameraOverlayAsset({ label: 'unknown sport', is_uncertain: false }, true, assets), { glb: '/models/unknown_sport.glb' })
+  assert.equal(getCameraOverlayAsset({ label: 'unknown sport', is_uncertain: true }, true, assets), null)
   assert.equal(getCameraOverlayAsset(null, true, assets), null)
 })
 
-test('rescan clears the result; toggling cannot restore it until a new scan', () => {
+test('rescan clears the result; uncertain results stay hidden until user confirms a sport', () => {
   let result = { label: 'baseball', is_uncertain: false }
   assert.ok(getCameraOverlayAsset(result, true, assets))
   assert.equal(getCameraOverlayAsset(result, false, assets), null)
@@ -48,8 +61,99 @@ test('rescan clears the result; toggling cannot restore it until a new scan', ()
   result = null // The scanner's reset callback clears the parent result without unmounting video.
   assert.equal(getCameraOverlayAsset(result, false, assets), null)
   assert.equal(getCameraOverlayAsset(result, true, assets), null)
-  result = { label: 'baseball', is_uncertain: true }
-  assert.ok(getCameraOverlayAsset(result, true, assets))
+  result = { label: 'field hockey', is_uncertain: true }
+  assert.equal(getCameraOverlayAsset(result, true, assets), null)
+  const confirmed = resolvePredictionForAr(result, 'soccer')
+  assert.equal(getCameraOverlayAsset(confirmed, true, assets), assets.soccer)
+})
+
+test('resolvePredictionForAr keeps uncertain results gated until confirmed and unlocks chosen sport', () => {
+  assert.equal(resolvePredictionForAr(null, null), null)
+  assert.equal(resolvePredictionForAr(null, 'soccer'), null)
+
+  const uncertain = { label: 'field hockey', is_uncertain: true }
+  assert.deepEqual(resolvePredictionForAr(uncertain, null), {
+    label: 'field hockey',
+    is_uncertain: true,
+    needsConfirmation: true,
+    confirmedByUser: false,
+  })
+  assert.deepEqual(resolvePredictionForAr(uncertain, '   '), {
+    label: 'field hockey',
+    is_uncertain: true,
+    needsConfirmation: true,
+    confirmedByUser: false,
+  })
+
+  // Selecting suggestion #2 (soccer) unlocks AR for soccer.
+  const pickedSecond = resolvePredictionForAr(uncertain, 'soccer')
+  assert.deepEqual(pickedSecond, {
+    label: 'soccer',
+    is_uncertain: false,
+    needsConfirmation: false,
+    confirmedByUser: true,
+  })
+  assert.deepEqual(getArAvailability(pickedSecond.label, pickedSecond.is_uncertain, assets), {
+    enabled: true,
+    asset: assets.soccer,
+    message: '',
+  })
+
+  // Confirming suggestion #1 also unlocks AR.
+  const confirmedFirst = resolvePredictionForAr(uncertain, 'field hockey')
+  assert.deepEqual(confirmedFirst, {
+    label: 'field hockey',
+    is_uncertain: false,
+    needsConfirmation: false,
+    confirmedByUser: true,
+  })
+
+  // Certain predictions do not require confirmation.
+  assert.deepEqual(resolvePredictionForAr({ label: 'basketball', is_uncertain: false }, null), {
+    label: 'basketball',
+    is_uncertain: false,
+    needsConfirmation: false,
+    confirmedByUser: false,
+  })
+})
+
+test('topSportSuggestions returns up to 3 deduplicated suggestions with top-1 fallback', () => {
+  assert.deepEqual(
+    topSportSuggestions({
+      label: 'field hockey',
+      confidence: 0.3809,
+      top3: [
+        { label: 'field hockey', confidence: 0.3809 },
+        { label: 'soccer', confidence: 0.1196 },
+        { label: 'high jump', confidence: 0.1019 },
+        { label: 'golf', confidence: 0.05 },
+      ],
+    }),
+    [
+      { label: 'field hockey', confidence: 0.3809 },
+      { label: 'soccer', confidence: 0.1196 },
+      { label: 'high jump', confidence: 0.1019 },
+    ],
+  )
+  assert.deepEqual(
+    topSportSuggestions({
+      label: 'soccer',
+      confidence: 0.42,
+      top3: [
+        { label: 'soccer', confidence: 0.42 },
+        { label: 'soccer', confidence: 0.42 },
+        { label: 'field hockey', confidence: 0.2 },
+      ],
+    }),
+    [
+      { label: 'soccer', confidence: 0.42 },
+      { label: 'field hockey', confidence: 0.2 },
+    ],
+  )
+  assert.deepEqual(
+    topSportSuggestions({ label: 'archery', confidence: 0.51 }),
+    [{ label: 'archery', confidence: 0.51 }],
+  )
 })
 
 test('auto-open preference defaults on, persists both choices and tolerates blocked storage', () => {
@@ -66,22 +170,23 @@ test('auto-open preference defaults on, persists both choices and tolerates bloc
 })
 
 for (const [label, model] of Object.entries(manifest.models)) {
-  test(`${label}: a result enables AR at the exact manifest GLB path`, () => {
+  test(`${label}: a certain result enables AR at the exact manifest GLB path`, () => {
     const state = getArAvailability(label, false, assets)
     assert.equal(state.enabled, true)
     assert.equal(state.asset.glb, `/models/${model.file}`)
     assert.ok(existsSync(new URL(`../public${state.asset.glb}`, import.meta.url)))
     assert.equal(state.message, '')
   })
-  test(`${label}: an uncertain result still enables AR with the same model`, () => {
+  test(`${label}: an uncertain result disables AR with a Vietnamese explanation`, () => {
     const state = getArAvailability(label, true, assets)
-    assert.equal(state.enabled, true)
-    assert.equal(state.asset.glb, `/models/${model.file}`)
+    assert.equal(state.enabled, false)
+    assert.equal(state.message, UNCERTAIN_AR_MESSAGE)
   })
 }
 
-test('a label without a mapped model uses /models/<label>.glb (trophy fallback at load time)', () => {
-  assert.equal(getArAvailability('unknown sport', true, assets).asset.glb, '/models/unknown_sport.glb')
+test('a label without a mapped model uses /models/<label>.glb when certain, and blocks AR when uncertain', () => {
+  assert.equal(getArAvailability('unknown sport', true, assets).enabled, false)
+  assert.equal(getArAvailability('unknown sport', false, assets).asset.glb, '/models/unknown_sport.glb')
   assert.equal(getArAvailability('Canoe  Slamon', false, {}).asset.glb, '/models/canoe_slamon.glb')
   for (const label of ['', 'constructor', 'toString', '__proto__', '../secrets']) {
     const state = getArAvailability(label, false, assets)

@@ -267,7 +267,18 @@ Bulk browsing/display: `BULK_RESULTS_PAGE_SIZE=24`, `BULK_RESULTS_MAX_LIMIT=100`
 
 ## 13. Known issues & Model Verification
 
-- **Official SportSnap Model Synchronization (2026-11-13):**
+- **Official SportSnap v4 Model Synchronization (2026-12-04, `run_id = 14e750492fc9`):**
+  - Backend model `backend/models/best_model.keras` is byte-identical (SHA256: `C56323D759284D86593F61E10144344BC6127518EFA5C5A2CCF3746A8011214F`, 9,716,456 bytes < 50 MB) to `MobileNetV2_deploy.keras` from `SportSnap_v4.ipynb` (`FULL_EPOCHS=True`, `QUICK_TEST=False`, 4 main models + 30/30 Section 12 jobs).
+  - Trained on 6,000 train images, 300 validation, 500 test (+ 100 `anh-ngoai` external) across 20 official classes (`dataset_fp = 5b151517aafbea38`, `test_lock = 9b40f7d26633bc2f`, 0 event/pHash leakage): `american football`, `archery`, `baseball`, `basketball`, `boxing`, `canoe slamon`, `field hockey`, `figure skating women`, `formula 1 racing`, `golf`, `high jump`, `hockey`, `olympic wrestling`, `polo`, `roller derby`, `soccer`, `swimming`, `tennis`, `uneven bars`, `volleyball` (SHA256: `DA5F82F60550E690E2E5278AF2AC8D34C0D279C8FD07DEA05972DDB52B4D9934`).
+  - v4 Official Test / Validation Accuracy (500 test, 300 valid):
+    - `ResNet50`: Test `0.9740` (487/500, Macro-F1 `0.9737`), Val `0.9767` (`Val Loss 0.7254`), `anh-ngoai` `96/100`.
+    - `MobileNetV2` *(web default)*: Test `0.9660` (483/500, Macro-F1 `0.9661`), Val `0.9767` (`Val Loss 0.7679`), `anh-ngoai` `92/100`.
+    - `ResNet18` *(torchvision ImageNet weights ported to Keras)*: Test `0.9580` (479/500, Macro-F1 `0.9583`), Val `0.9600`, `anh-ngoai` `89/100`.
+    - `CNN_Scratch`: Test `0.8240` (412/500, Macro-F1 `0.8258`), Val `0.8567`, `anh-ngoai` `80/100`.
+  - Preprocessing: `mobilenet_v2` (`[-1, 1]`), `resnet50` (Caffe BGR), `resnet18` (`(x/255 - mean)/std` matching torchvision), `none` (`CNN_Scratch` embeds `Rescaling(1/255)`).
+  - Grad-CAM layers: `out_relu` (`MobileNetV2`), `conv5_block3_out` (`ResNet50`), `layer4_1_out` (`ResNet18`), `last_conv` (`CNN_Scratch`).
+
+- **Previous Synchronization (2026-11-13):**
   - Backend model `backend/models/best_model.keras` is byte-identical (SHA256: `cb9cc8418ac9bc348c9e687abb36a3f04515205edad08102c6780634266ac5f4`, 9,722,117 bytes) to the official `sportsnap_best_model.keras` from notebook `SportSnap_FULL_fixed.ipynb`.
   - Trained on 6,000 train images, 100 validation, 100 test across 20 official classes: `archery`, `baseball`, `basketball`, `boxing`, `canoe slamon`, `field hockey`, `figure skating women`, `football`, `formula 1 racing`, `golf`, `high jump`, `hockey`, `olympic wrestling`, `polo`, `roller derby`, `rollerblade racing`, `swimming`, `tennis`, `uneven bars`, `volleyball`.
   - Test Accuracy: 0.9700 (97/100), Validation Accuracy: 0.9800 (98/100).

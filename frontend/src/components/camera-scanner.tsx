@@ -3,7 +3,7 @@ import type { ModelViewerElement } from '@google/model-viewer'
 import { Camera, ScanLine, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { scanFrames, type ScanResult } from '../lib/api'
-import { CAMERA_CONSTRAINTS, cameraErrorMessage, captureFrames, checkCameraSupport, getCropOverlay } from '../lib/camera'
+import { CAMERA_CONSTRAINTS, cameraErrorMessage, captureFrames, checkCameraSupport, getCropOverlay, type CameraCaptureMode } from '../lib/camera'
 import { Button } from './ui/button'
 import { Skeleton } from './ui/skeleton'
 import { selectBestFrame } from '../lib/explain'
@@ -12,18 +12,22 @@ import { sports3d } from '../lib/sports3d'
 import { CameraArOverlay } from './camera-ar-overlay'
 import { SportArDialog } from './sport-ar-button'
 
-export interface CameraScannerHandle { openAr: () => void }
+export interface CameraScannerHandle {
+  openAr: (tab?: 'model' | 'interactive') => void
+  rescan: () => void
+}
 
 type CameraState =
   | { status: 'starting' | 'ready' | 'sending' | 'ar-paused' }
   | { status: 'capturing'; count: number }
   | { status: 'error'; message: string }
 
-export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
+export function CameraScanner({ onResult, result, autoOverlay, onReset, activeModelId = null, ref }: {
   onResult: (result: ScanResult, image: Blob | null) => void
   result: ScanResult | null
   autoOverlay: boolean
   onReset: () => void
+  activeModelId?: string | null
   ref?: Ref<CameraScannerHandle>
 }) {
   const guideId = useId()
@@ -35,15 +39,27 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
   const arHandoffRef = useRef<ReturnType<typeof createCameraArHandoff> | null>(null)
   const returnFocusRef = useRef<HTMLButtonElement>(null)
   const nativeArRef = useRef(false)
+  const scanFnRef = useRef<() => Promise<void>>(async () => {})
   const [arPhase, setArPhase] = useState<CameraArPhase>('camera')
+  const [dialogTab, setDialogTab] = useState<'model' | 'interactive'>('interactive')
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<CameraState>({ status: 'starting' })
   const [scanError, setScanError] = useState<string | null>(null)
   const [overlay, setOverlay] = useState<ReturnType<typeof getCropOverlay>>(null)
+  const [captureMode, setCaptureMode] = useState<CameraCaptureMode>('full')
 
-  useImperativeHandle(ref, () => ({ openAr: () => {
-    if (result && getArAvailability(result.label, result.is_uncertain, sports3d).enabled) arHandoffRef.current?.begin()
-  } }), [result])
+  useImperativeHandle(ref, () => ({
+    openAr: (tab = 'interactive') => {
+      if (result && getArAvailability(result.label, result.is_uncertain, sports3d).enabled) {
+        setDialogTab(tab)
+        arHandoffRef.current?.begin()
+      }
+    },
+    rescan: () => {
+      setScanError(null)
+      void scanFnRef.current()
+    },
+  }), [result])
 
   useEffect(() => {
     const video = videoRef.current
@@ -170,7 +186,8 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
 
   function openNativeAr(viewer: ModelViewerElement) {
     if (!window.isSecureContext || !viewer.canActivateAR) {
-      // No native AR here (desktop, plain http): fall back to the shared 3D/AR dialog.
+      // No native AR here (desktop, plain http): fall back to the shared 3D/AR dialog on the 3D Model tab.
+      setDialogTab('model')
       arHandoffRef.current?.begin()
       return
     }
@@ -219,10 +236,10 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
     try {
       const frames = await captureFrames(videoRef.current, controller.signal, (count) => {
         if (!controller.signal.aborted) setState({ status: 'capturing', count })
-      })
+      }, captureMode)
       controller.signal.throwIfAborted()
       setState({ status: 'sending' })
-      const result = await scanFrames(frames, controller.signal)
+      const result = await scanFrames(frames, controller.signal, activeModelId)
       if (!controller.signal.aborted) {
         setState({ status: 'ready' })
         onResult(result, selectBestFrame(frames, result))
@@ -237,6 +254,9 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
       busyRef.current = false
     }
   }
+  useEffect(() => {
+    scanFnRef.current = scan
+  })
 
   const scanning = state.status === 'capturing' || state.status === 'sending'
   const arAsset = getCameraOverlayAsset(result, autoOverlay && arPhase === 'camera' && state.status === 'ready' && !scanning, sports3d)
@@ -248,7 +268,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
 
   return (
     <div>
-      <div ref={previewRef} className="relative aspect-[4/3] min-h-80 w-full overflow-hidden rounded-3xl bg-black">
+      <div ref={previewRef} className="relative aspect-[4/3] max-h-[44svh] min-h-60 w-full overflow-hidden rounded-3xl bg-black">
         <video
           ref={videoRef} playsInline muted autoPlay aria-label="Camera trực tiếp"
           aria-describedby={state.status !== 'error' ? guideId : undefined}
@@ -256,7 +276,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
           onCanPlay={() => setState((current) => current.status === 'starting' ? { status: 'ready' } : current)}
         />
         {state.status === 'starting' && !arAsset && <Skeleton className="absolute inset-0 h-full w-full" />}
-        {overlay && !arAsset && state.status !== 'starting' && state.status !== 'error' && (
+        {captureMode === 'square' && overlay && !arAsset && state.status !== 'starting' && state.status !== 'error' && (
           <div
             aria-hidden="true"
             className="court-box pointer-events-none absolute"
@@ -268,7 +288,14 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
         )}
         {arAsset && result && <CameraArOverlay key={`${result.label}:${result.confidence}`} label={result.label}
           confidence={result.confidence} asset={arAsset} cameraReady={state.status === 'ready'}
-          onNativeAr={openNativeAr} onRescan={() => void scan()} />}
+          videoRef={videoRef}
+          onNativeAr={openNativeAr}
+          onOpenGame={() => {
+            setDialogTab('interactive')
+            arHandoffRef.current?.begin()
+          }}
+          onDismiss={onReset}
+          onRescan={() => void scan()} />}
         {state.status === 'error' && !arAsset && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/95 px-6 text-center">
             <TriangleAlert className="shrink-0 text-destructive" aria-hidden="true" />
@@ -279,10 +306,34 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
       {state.status === 'error' && arAsset && <p role="alert" className="mt-3 text-sm text-destructive">{state.message}</p>}
       {arPhase === 'releasing' && <p role="status" className="mt-3 text-sm text-muted-foreground">Đang nhả camera và mở trình xem AR…</p>}
       {state.status !== 'error' && <>
-        <p id={guideId} className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Đưa vật thể vào giữa khung vuông, chiếm phần lớn khung hình. Tránh quay lại màn hình.
-        </p>
-        <div className="mt-2 text-sm font-medium" role="status" aria-live="polite">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p id={guideId} className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            {captureMode === 'full'
+              ? 'Giữ toàn cảnh môn thể thao trong khung hình (khớp lúc huấn luyện). Tránh quay lại màn hình máy tính.'
+              : 'Đưa vật thể vào giữa khung vuông, chiếm phần lớn khung hình. Tránh quay lại màn hình.'}
+          </p>
+          <div className="inline-flex shrink-0 rounded-xl border border-border bg-muted/40 p-0.5 text-xs" role="group" aria-label="Chế độ khung chụp camera">
+            <button
+              type="button"
+              aria-pressed={captureMode === 'full'}
+              disabled={scanning}
+              onClick={() => setCaptureMode('full')}
+              className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${captureMode === 'full' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              Toàn khung
+            </button>
+            <button
+              type="button"
+              aria-pressed={captureMode === 'square'}
+              disabled={scanning}
+              onClick={() => setCaptureMode('square')}
+              className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${captureMode === 'square' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              Cắt vuông
+            </button>
+          </div>
+        </div>
+        <div className="mt-1.5 text-sm font-medium" role="status" aria-live="polite">
           {statusText}
           {state.status === 'capturing' && (
             <div className="mt-2 grid grid-cols-4 gap-1.5" aria-hidden="true">
@@ -292,24 +343,25 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, ref }: {
         </div>
       </>}
       {state.status === 'ar-paused' || arPhase !== 'camera' ? (
-        <Button ref={returnFocusRef} className="mt-4 w-full" variant="outline" onClick={() => arHandoffRef.current?.close()}>
+        <Button ref={returnFocusRef} className="mt-3 w-full" variant="outline" onClick={() => arHandoffRef.current?.close()}>
           <Camera size={18} aria-hidden="true" />Quay lại camera
         </Button>
       ) : state.status === 'error' ? (
-        <Button ref={returnFocusRef} className="mt-4 w-full" variant="outline" onClick={() => {
+        <Button ref={returnFocusRef} className="mt-3 w-full" variant="outline" onClick={() => {
           setScanError(null)
           setState({ status: 'starting' })
           setAttempt((current) => current + 1)
         }}><Camera size={18} aria-hidden="true" />{result ? 'Quay lại camera' : 'Thử mở lại camera'}</Button>
       ) : (
-        <Button ref={returnFocusRef} className="mt-4 min-h-14 w-full text-base font-semibold" disabled={state.status !== 'ready'} onClick={() => { setScanError(null); void scan() }}>
+        <Button ref={returnFocusRef} className="mt-3 min-h-12 w-full text-base font-semibold" disabled={state.status !== 'ready'} onClick={() => { setScanError(null); void scan() }}>
           <ScanLine size={18} aria-hidden="true" />{scanning ? statusText : 'Quét đa khung hình'}
         </Button>
       )}
-      {scanError && <p role="alert" className="mt-3 text-sm text-destructive">{scanError}</p>}
-      <p className="mt-3 text-center text-xs text-muted-foreground">Giữ máy yên trong lúc chụp 4 khung hình liên tiếp.</p>
+      {scanError && <p role="alert" className="mt-2.5 text-sm text-destructive">{scanError}</p>}
+      <p className="mt-2 text-center text-xs text-muted-foreground">Giữ máy yên trong lúc chụp 4 khung hình liên tiếp.</p>
       {arPhase === 'dialog' && result && dialogAvailability?.enabled && <SportArDialog
         label={result.label} confidence={result.confidence} asset={dialogAvailability.asset}
+        initialTab={dialogTab}
         returnFocusRef={returnFocusRef} onClose={() => arHandoffRef.current?.close()}
         onArReturn={() => arHandoffRef.current?.close()} />}
     </div>

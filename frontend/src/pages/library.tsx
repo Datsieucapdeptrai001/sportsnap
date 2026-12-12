@@ -1,158 +1,250 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
-  Box,
+  BookOpen,
   CheckCircle2,
   CopyCheck,
   Database,
+  Focus,
   FolderUp,
-  History,
+  ImageOff,
   ImagePlus,
   LoaderCircle,
   RotateCcw,
   Search,
   Sparkles,
-  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../components/ui/button'
 import { Card } from '../components/ui/card'
 import { Progress } from '../components/ui/progress'
-import { SportArDialog } from '../components/sport-ar-button'
-import { getArAvailability } from '../lib/ar'
+import { SelectField } from '../components/ui/select-field'
 import { sportNameVi } from '../lib/sport-names'
-import { sports3d } from '../lib/sports3d'
+import { getSportRule, SPORT_RULES } from '../lib/sport-rules'
 import {
   decideLibraryDedupGroup,
-  deleteLibraryImage,
+  explainImage,
   getLibraryDedupGroups,
   getLibraryJob,
-  getLibraryModelVersions,
-  getLibraryReviewQueue,
   getLibraryStats,
   ingestLibraryFiles,
   ingestLibraryFolder,
-  promoteLibraryModelVersion,
+  pruneMissingLibraryImages,
   runLibraryDedup,
   searchLibrary,
   searchSimilarByFile,
   searchSimilarById,
-  setLibraryImageLabel,
-  triggerLibraryRetrain,
   type DedupGroup,
   type DedupSummary,
+  type Explanation,
   type LibraryJob,
   type LibrarySearchItem,
   type LibraryStats,
-  type ModelVersionInfo,
-  type ReviewItem,
 } from '../lib/api'
 import { cn } from '../lib/utils'
 
-const capitalize = (label: string) => label.charAt(0).toUpperCase() + label.slice(1)
+const CLIP_MIN_SIMILARITY = 0.235
 
-const pct = new Intl.NumberFormat('vi-VN', { style: 'percent', maximumFractionDigits: 1 })
+function formatPct(value: number): string {
+  return `${(value * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`
+}
+
+function formatDec(value: number, digits = 2): string {
+  return value.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+function LibraryThumb({ src, alt, className }: { src: string; alt: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <span className={cn('flex flex-col items-center justify-center gap-1 bg-muted/60 p-2 text-center text-[11px] text-muted-foreground', className)}>
+        <ImageOff size={18} aria-hidden="true" />
+        <span>Thiếu ảnh</span>
+      </span>
+    )
+  }
+  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(true)} className={className} />
+}
 
 const EXAMPLE_QUERIES = [
   'bắn cung',
   'vận động viên bơi lội',
   'bóng đá trên sân cỏ',
-  'formula 1 racing car',
-  'basketball dunk',
+  'đua xe công thức 1',
+  'úp rổ bóng rổ',
 ]
 
-export function LibraryPage({ active }: { active: boolean }) {
-  const [subTab, setSubTab] = useState<'search' | 'dedup' | 'mlops'>('search')
+interface LibraryLightboxItem {
+  image_id?: number
+  file_url?: string
+  thumb_url: string
+  label: string
+  prob: number | null
+  status: string
+}
+
+export function LibraryPage({
+  active,
+  isDevMode = false,
+  onOpenRuleDrawer,
+}: {
+  active: boolean
+  isDevMode?: boolean
+  onOpenRuleDrawer?: (label: string) => void
+}) {
+  const [subTab, setSubTab] = useState<'search' | 'dedup'>('search')
   const [stats, setStats] = useState<LibraryStats | null>(null)
   const [folder, setFolder] = useState('datasets/anh-ngoai')
+  const [pruning, setPruning] = useState(false)
   const [activeJob, setActiveJob] = useState<LibraryJob | null>(null)
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const similarInputRef = useRef<HTMLInputElement>(null)
 
-  // Search state
   const [query, setQuery] = useState('')
-  const [expandedQuery, setExpandedQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [searchTrigger, setSearchTrigger] = useState(0)
   const [filterLabel, setFilterLabel] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
-  const [searching, setSearching] = useState(false)
+  const [manualSearching, setManualSearching] = useState(false)
+  const [resolvedSearchKey, setResolvedSearchKey] = useState('')
   const [items, setItems] = useState<LibrarySearchItem[]>([])
   const [totalItems, setTotalItems] = useState(0)
-  const [arSport, setArSport] = useState<string | null>(null)
+  const [expandedQuery, setExpandedQuery] = useState('')
+  const [showLowSimilarity, setShowLowSimilarity] = useState(false)
 
-  // Dedup state
+  const [lightboxItem, setLightboxItem] = useState<LibraryLightboxItem | null>(null)
+  const [camOpen, setCamOpen] = useState(false)
+  const [camLoading, setCamLoading] = useState(false)
+  const [camError, setCamError] = useState('')
+  const [camResult, setCamResult] = useState<Explanation | null>(null)
+  const [camOpacity, setCamOpacity] = useState(100)
+  const camAbortRef = useRef<AbortController | null>(null)
+
   const [dedupRunning, setDedupRunning] = useState(false)
   const [dedupSummary, setDedupSummary] = useState<DedupSummary | null>(null)
   const [dupGroups, setDupGroups] = useState<DedupGroup[]>([])
 
-  // MLOps state
-  const [reviewItems, setReviewItems] = useState<ReviewItem[]>([])
-  const [availableLabels, setAvailableLabels] = useState<string[]>([])
-  const [includeAllReview, setIncludeAllReview] = useState(false)
-  const [versions, setVersions] = useState<ModelVersionInfo[]>([])
-  const [retraining, setRetraining] = useState(false)
+  const searchRequestKey = JSON.stringify([debouncedQuery, filterLabel, filterStatus, searchTrigger])
+  const searching = manualSearching || (active && subTab === 'search' && resolvedSearchKey !== searchRequestKey)
 
-  const refreshStats = useCallback(async () => {
+  useEffect(() => {
+    camAbortRef.current?.abort()
+    setCamOpen(false)
+    setCamLoading(false)
+    setCamError('')
+    setCamResult(null)
+    setCamOpacity(100)
+  }, [lightboxItem?.thumb_url, lightboxItem?.image_id])
+
+  useEffect(() => {
+    if (!lightboxItem) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setLightboxItem(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [lightboxItem])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query)
+      setShowLowSimilarity(false)
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  const refreshStats = useCallback(async (signal?: AbortSignal) => {
     try {
-      const next = await getLibraryStats()
-      setStats(next)
+      const next = await getLibraryStats(signal)
+      if (!signal?.aborted) setStats(next)
     } catch {
-      // Initial stats can wait for manual actions
+      // Initial stats can wait
     }
   }, [])
 
   const runSearch = useCallback(async (overrideQuery?: string) => {
-    setSearching(true)
+    setManualSearching(true)
     try {
       const qVal = overrideQuery !== undefined ? overrideQuery : query
       const res = await searchLibrary({
         q: qVal,
         label: filterLabel || undefined,
         status: filterStatus || undefined,
-        limit: 36,
+        limit: 100,
       })
       setItems(res.items)
       setTotalItems(res.total)
       setExpandedQuery(res.expanded_query)
+      setShowLowSimilarity(false)
+      setDebouncedQuery(qVal)
+      setResolvedSearchKey(JSON.stringify([qVal, filterLabel, filterStatus, searchTrigger]))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Tìm kiếm thất bại.')
     } finally {
-      setSearching(false)
+      setManualSearching(false)
     }
-  }, [filterLabel, filterStatus, query])
+  }, [filterLabel, filterStatus, query, searchTrigger])
 
-  const loadDedup = useCallback(async () => {
+  const loadDedup = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await getLibraryDedupGroups()
-      setDupGroups(res.groups)
+      const res = await getLibraryDedupGroups(signal)
+      if (!signal?.aborted) setDupGroups(res.groups)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không tải được nhóm trùng.')
+      if (!signal?.aborted) toast.error(error instanceof Error ? error.message : 'Không tải được nhóm trùng.')
     }
   }, [])
 
-  const loadMlops = useCallback(async () => {
-    try {
-      const [rev, ver] = await Promise.all([
-        getLibraryReviewQueue(includeAllReview),
-        getLibraryModelVersions(),
-      ])
-      setReviewItems(rev.items)
-      setAvailableLabels(rev.labels)
-      setVersions(ver.versions)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Không tải được dữ liệu dạy AI.')
-    }
-  }, [includeAllReview])
-
   useEffect(() => {
     if (!active) return
-    void refreshStats()
-    if (subTab === 'search') void runSearch()
-    else if (subTab === 'dedup') void loadDedup()
-    else void loadMlops()
-  }, [active, subTab, refreshStats, runSearch, loadDedup, loadMlops])
+    const controller = new AbortController()
+    getLibraryStats(controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) setStats(next)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [active])
 
-  // Poll active background ingest/retrain job
+  useEffect(() => {
+    if (!active || subTab !== 'search') return
+    const controller = new AbortController()
+    const key = searchRequestKey
+    searchLibrary(
+      {
+        q: debouncedQuery,
+        label: filterLabel || undefined,
+        status: filterStatus || undefined,
+        limit: 100,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return
+        setItems(res.items)
+        setTotalItems(res.total)
+        setExpandedQuery(res.expanded_query)
+        setResolvedSearchKey(key)
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setResolvedSearchKey(key)
+        toast.error(error instanceof Error ? error.message : 'Tìm kiếm thất bại.')
+      })
+    return () => controller.abort()
+  }, [active, subTab, debouncedQuery, filterLabel, filterStatus, searchRequestKey])
+
+  useEffect(() => {
+    if (!active || subTab !== 'dedup') return
+    const controller = new AbortController()
+    void loadDedup(controller.signal)
+    return () => controller.abort()
+  }, [active, subTab, loadDedup])
+
   useEffect(() => {
     if (!activeJob || activeJob.state === 'done' || activeJob.state === 'error') return
     const timer = window.setInterval(async () => {
@@ -161,20 +253,17 @@ export function LibraryPage({ active }: { active: boolean }) {
         setActiveJob(next)
         if (next.state === 'done') {
           toast.success(next.message ?? 'Đã hoàn tất tác vụ!')
-          setRetraining(false)
           void refreshStats()
-          if (subTab === 'search') void runSearch()
-          if (subTab === 'mlops') void loadMlops()
+          if (subTab === 'search') setSearchTrigger((v) => v + 1)
         } else if (next.state === 'error') {
           toast.error(next.error ?? next.message ?? 'Tác vụ thất bại.')
-          setRetraining(false)
         }
       } catch {
         // Retry next tick
       }
     }, 800)
     return () => window.clearInterval(timer)
-  }, [activeJob, refreshStats, runSearch, loadMlops, subTab])
+  }, [activeJob, refreshStats, subTab])
 
   async function handleIngestFolder(event: FormEvent) {
     event.preventDefault()
@@ -203,7 +292,7 @@ export function LibraryPage({ active }: { active: boolean }) {
     const selected = event.target.files?.[0]
     event.target.value = ''
     if (!selected) return
-    setSearching(true)
+    setManualSearching(true)
     try {
       const res = await searchSimilarByFile(selected)
       setItems(res.items)
@@ -212,7 +301,7 @@ export function LibraryPage({ active }: { active: boolean }) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không thể tìm ảnh tương tự.')
     } finally {
-      setSearching(false)
+      setManualSearching(false)
     }
   }
 
@@ -223,7 +312,7 @@ export function LibraryPage({ active }: { active: boolean }) {
       setDedupSummary(summary)
       await loadDedup()
       await refreshStats()
-      toast.success(`Tìm thấy ${summary.num_groups} nhóm trùng (giảm ${pct.format(summary.reduction_rate)} ảnh).`)
+      toast.success(`Tìm thấy ${summary.num_groups} nhóm trùng (giảm ${formatPct(summary.reduction_rate)} ảnh).`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Lỗi quét ảnh trùng.')
     } finally {
@@ -231,32 +320,114 @@ export function LibraryPage({ active }: { active: boolean }) {
     }
   }
 
-  async function handleRetrain() {
-    setRetraining(true)
+  async function handlePruneMissing() {
+    setPruning(true)
     try {
-      const { job_id } = await triggerLibraryRetrain(3, true)
-      setActiveJob({ id: job_id, type: 'retrain', state: 'queued', progress: 0, message: 'Đang khởi chạy huấn luyện lại...', error: null })
+      const res = await pruneMissingLibraryImages()
+      if (res.pruned > 0) {
+        toast.success(`Đã dọn ${res.pruned} bản ghi ảnh thiếu tệp khỏi thư viện.`)
+        void refreshStats()
+        if (subTab === 'search') setSearchTrigger((v) => v + 1)
+      } else {
+        toast.info('Tất cả ảnh trong thư viện đều còn tệp hợp lệ.')
+      }
     } catch (error) {
-      setRetraining(false)
-      toast.error(error instanceof Error ? error.message : 'Không thể huấn luyện lại.')
+      toast.error(error instanceof Error ? error.message : 'Không thể dọn ảnh thiếu lúc này.')
+    } finally {
+      setPruning(false)
     }
+  }
+
+  async function handleToggleDetailGradcam() {
+    if (!lightboxItem) return
+    if (camOpen) {
+      camAbortRef.current?.abort()
+      setCamOpen(false)
+      return
+    }
+    setCamOpen(true)
+    if (camResult) return
+
+    camAbortRef.current?.abort()
+    const controller = new AbortController()
+    camAbortRef.current = controller
+    setCamLoading(true)
+    setCamError('')
+    try {
+      const imgResp = await fetch(lightboxItem.file_url ?? lightboxItem.thumb_url, {
+        signal: controller.signal,
+      })
+      if (!imgResp.ok) throw new Error('Không tải được ảnh gốc để phân tích Grad-CAM.')
+      const blob = await imgResp.blob()
+      const explained = await explainImage(blob, controller.signal)
+      if (!controller.signal.aborted) {
+        setCamResult(explained)
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setCamError(error instanceof Error ? error.message : 'Chưa thể tạo bản đồ Grad-CAM cho ảnh này.')
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setCamLoading(false)
+      }
+    }
+  }
+
+  const hasTextSearch = Boolean(debouncedQuery.trim())
+  const hasActiveFilters = Boolean(hasTextSearch || filterLabel || filterStatus || expandedQuery)
+  const isDefaultBrowse = !hasTextSearch && !expandedQuery
+  const filteredSearchItems = hasTextSearch && !showLowSimilarity
+    ? items.filter((item) => item.similarity === null || item.similarity >= CLIP_MIN_SIMILARITY)
+    : items
+  const visibleItems = isDefaultBrowse
+    ? [...filteredSearchItems].sort((a, b) => {
+        const aProb = a.calibrated_prob ?? a.top1_prob
+        const bProb = b.calibrated_prob ?? b.top1_prob
+        const aConf = aProb >= 0.6 ? 1 : 0
+        const bConf = bProb >= 0.6 ? 1 : 0
+        if (aConf !== bConf) return bConf - aConf
+        return bProb - aProb
+      })
+    : filteredSearchItems
+  const hiddenLowCount = hasTextSearch && !showLowSimilarity ? items.length - filteredSearchItems.length : 0
+  const officialLabelSet = new Set(SPORT_RULES.map((rule) => rule.key))
+  const byLabelCounts = stats?.by_label ?? {}
+  const filterLabelOptions = [
+    { value: '', label: 'Mọi môn' },
+    ...SPORT_RULES
+      .map((rule) => ({
+        value: rule.key,
+        label: `${rule.name} (${byLabelCounts[rule.key] ?? 0})`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'vi')),
+  ]
+  const HeadingTag = active ? 'h1' : 'p'
+
+  function resetAllFilters() {
+    setQuery('')
+    setDebouncedQuery('')
+    setFilterLabel('')
+    setFilterStatus('')
+    setExpandedQuery('')
+    setShowLowSimilarity(false)
+    setSearchTrigger((v) => v + 1)
   }
 
   return (
     <>
       <Card className="hud-panel rounded-2xl p-3 sm:p-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 className="flex items-center gap-2 font-display text-lg font-bold tracking-wide uppercase">
-            <Database size={17} className="text-emerald-300" aria-hidden="true" />Kho dữ liệu cộng đồng
-          </h1>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <HeadingTag className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
+            <Database size={19} className="text-primary" aria-hidden="true" />Kho ảnh thể thao
+          </HeadingTag>
           <dl className="flex flex-wrap gap-1.5 text-xs">
             {[
-              { label: 'Ảnh đã nạp', value: stats?.total_images ?? 0 },
-              { label: 'Ảnh đã học', value: stats?.index_size ?? 0 },
-              { label: 'Nhóm ảnh trùng', value: stats?.total_dup_groups ?? 0 },
-              { label: 'Lượt đóng góp', value: stats?.human_labels ?? 0 },
+              { label: 'Ảnh hiện có', value: stats?.total_images ?? 0, tip: 'Số ảnh hợp lệ đang lưu trong kho' },
+              { label: 'Vector đã lập chỉ mục', value: stats?.index_size ?? 0, tip: 'Tổng số đặc trưng ảnh đang lưu' },
+              { label: 'Nhóm trùng', value: stats?.total_dup_groups ?? 0, tip: 'Số nhóm ảnh giống nhau đã quét' },
             ].map((stat) => (
-              <div key={stat.label} className="flex items-baseline gap-1.5 rounded-full border border-border/70 bg-background/40 px-2.5 py-1">
+              <div key={stat.label} title={stat.tip} className="flex items-baseline gap-1.5 rounded-full border border-border/70 bg-background/40 px-2.5 py-1">
                 <dt className="text-muted-foreground">{stat.label}</dt>
                 <dd className="font-semibold tabular-nums">{stat.value}</dd>
               </div>
@@ -264,31 +435,25 @@ export function LibraryPage({ active }: { active: boolean }) {
           </dl>
         </div>
 
-        <div className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3 lg:flex-row lg:items-center">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Chức năng thư viện">
+        <div className="mt-3 flex flex-col gap-2 border-t border-border/60 pt-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Chức năng kho ảnh">
             {([
-              { id: 'search', icon: Search, label: 'Tìm kiếm' },
+              { id: 'search', icon: Search, label: 'Tìm kiếm & Lọc ảnh' },
               { id: 'dedup', icon: CopyCheck, label: 'Lọc trùng & chọn ảnh đẹp' },
-              { id: 'mlops', icon: History, label: 'Dạy AI nhận diện' },
             ] as const).map(({ id, icon: Icon, label }) => (
-              <Button key={id} role="tab" aria-selected={subTab === id} variant={subTab === id ? 'default' : 'outline'}
-                className="min-h-9 px-3 py-1 text-xs" onClick={() => setSubTab(id)}>
+              <Button
+                key={id}
+                role="tab"
+                aria-selected={subTab === id}
+                variant={subTab === id ? 'default' : 'outline'}
+                className={cn('min-h-9 px-3 py-1 text-xs', subTab === id && 'text-primary-foreground')}
+                onClick={() => setSubTab(id)}
+              >
                 <Icon size={15} aria-hidden="true" />{label}
               </Button>
             ))}
           </div>
-          <form onSubmit={(e) => void handleIngestFolder(e)} className="flex min-w-0 flex-1 gap-1.5 lg:justify-end">
-            <input
-              type="text"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-              aria-label="Đường dẫn thư mục ảnh"
-              placeholder="Thư mục ảnh (vd: datasets/anh-ngoai)"
-              className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/80 px-3 text-xs lg:max-w-64"
-            />
-            <Button type="submit" className="min-h-9 shrink-0 px-3 py-1 text-xs" disabled={activeJob?.state === 'running'}>
-              <FolderUp size={15} aria-hidden="true" />Nạp
-            </Button>
+          <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
             <input
               ref={uploadInputRef}
               type="file"
@@ -300,10 +465,39 @@ export function LibraryPage({ active }: { active: boolean }) {
               onChange={(e) => void handleUploadIngest(e)}
             />
             <Button type="button" variant="outline" className="min-h-9 shrink-0 px-3 py-1 text-xs" onClick={() => uploadInputRef.current?.click()}>
-              <Upload size={15} aria-hidden="true" />Tải ảnh lên
+              <Upload size={15} aria-hidden="true" />Nạp ảnh vào kho
             </Button>
-          </form>
+          </div>
         </div>
+
+        {isDevMode && (
+          <div className="mt-2.5 flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/30 p-2.5 sm:flex-row sm:items-center">
+            <form onSubmit={(e) => void handleIngestFolder(e)} className="flex min-w-0 flex-1 gap-1.5">
+              <input
+                type="text"
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+                aria-label="Đường dẫn thư mục ảnh trên máy chủ"
+                placeholder="Thư mục ảnh trên máy chủ (vd: datasets/anh-ngoai)"
+                className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/90 px-3 text-xs"
+              />
+              <Button type="submit" className="min-h-9 shrink-0 px-3 py-1 text-xs" disabled={activeJob?.state === 'running'}>
+                <FolderUp size={15} aria-hidden="true" />Nạp thư mục
+              </Button>
+            </form>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pruning}
+              onClick={() => void handlePruneMissing()}
+              className="min-h-9 shrink-0 px-3 py-1 text-xs"
+              title="Xóa các bản ghi ảnh trong cơ sở dữ liệu mà tệp gốc không còn tồn tại"
+            >
+              {pruning ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />}
+              Dọn ảnh thiếu
+            </Button>
+          </div>
+        )}
 
         {activeJob && (
           <div className="mt-2 rounded-lg border border-border bg-background/50 px-3 py-2">
@@ -316,7 +510,6 @@ export function LibraryPage({ active }: { active: boolean }) {
         )}
       </Card>
 
-      {/* Sub-tab 1: Semantic Search */}
       {subTab === 'search' && (
         <div className="mt-4 space-y-4">
           <Card className="p-3 sm:p-4">
@@ -327,37 +520,53 @@ export function LibraryPage({ active }: { active: boolean }) {
               }}
               className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto]"
             >
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Tìm ảnh bằng mô tả"
-                placeholder="Mô tả ảnh cần tìm (vd: bắn cung, swimmer in pool…)"
-                className="min-h-10 min-w-0 rounded-lg border border-border bg-background/80 px-3 text-sm"
-              />
-              <select
+              <div className="relative min-w-0">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Tìm ảnh bằng mô tả"
+                  placeholder="Tìm kiếm ảnh theo môn hoặc mô tả (vd: bắn cung, bơi lội, sân cỏ…)"
+                  className="h-11 w-full min-w-0 rounded-lg border border-border bg-background/80 pr-9 pl-3 text-sm"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('')
+                      setDebouncedQuery('')
+                      setExpandedQuery('')
+                      setShowLowSimilarity(false)
+                    }}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute top-1/2 right-1.5 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <SelectField
                 value={filterLabel}
-                onChange={(e) => setFilterLabel(e.target.value)}
-                aria-label="Lọc theo môn thể thao"
-                className="min-h-10 rounded-lg border border-border bg-background/80 px-2.5 text-xs"
-              >
-                <option value="">Mọi môn</option>
-                {Object.keys(stats?.by_label ?? {}).sort().map((lbl) => (
-                  <option key={lbl} value={lbl}>{capitalize(lbl)}</option>
-                ))}
-              </select>
-              <select
+                onChange={setFilterLabel}
+                ariaLabel="Lọc theo môn thể thao"
+                options={filterLabelOptions}
+                className="h-11 min-w-40 text-xs"
+                menuClassName="min-w-56"
+              />
+              <SelectField
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                aria-label="Lọc theo trạng thái"
-                className="min-h-10 rounded-lg border border-border bg-background/80 px-2.5 text-xs"
-              >
-                <option value="">Mọi trạng thái</option>
-                <option value="auto">AI chắc chắn</option>
-                <option value="review">Cần xác nhận</option>
-                <option value="unknown">Chưa rõ môn</option>
-              </select>
-              <Button type="submit" className="min-h-10" disabled={searching}>
+                onChange={setFilterStatus}
+                ariaLabel="Lọc theo trạng thái"
+                options={[
+                  { value: '', label: 'Mọi trạng thái' },
+                  { value: 'auto', label: 'AI chắc chắn' },
+                  { value: 'review', label: 'Cần xác nhận' },
+                  { value: 'unknown', label: 'Chưa rõ môn' },
+                ]}
+                className="h-11 min-w-36 text-xs"
+                menuClassName="min-w-44"
+              />
+              <Button type="submit" className="h-11" disabled={searching}>
                 {searching ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
                 Tìm
               </Button>
@@ -370,7 +579,7 @@ export function LibraryPage({ active }: { active: boolean }) {
                 aria-hidden="true"
                 onChange={(e) => void handleSimilarByFile(e)}
               />
-              <Button type="button" variant="outline" className="min-h-10" onClick={() => similarInputRef.current?.click()}>
+              <Button type="button" variant="outline" className="h-11" onClick={() => similarInputRef.current?.click()}>
                 <ImagePlus size={16} aria-hidden="true" />Tìm bằng ảnh
               </Button>
             </form>
@@ -390,81 +599,158 @@ export function LibraryPage({ active }: { active: boolean }) {
                   {sample}
                 </button>
               ))}
-              {expandedQuery && (
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {totalItems} ảnh · <span className="text-foreground">{expandedQuery}</span>
+              {(expandedQuery || hasActiveFilters) && (
+                <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>{visibleItems.length} / {totalItems} ảnh{expandedQuery ? ' · ' : ''}{expandedQuery && <span className="text-foreground">{expandedQuery}</span>}</span>
+                  {hasActiveFilters && (
+                    <button type="button" onClick={resetAllFilters} className="font-medium text-primary hover:underline">
+                      Đặt lại
+                    </button>
+                  )}
                 </span>
               )}
             </div>
           </Card>
 
-          {items.length === 0 ? (
+          {visibleItems.length === 0 ? (
             <Card className="p-6 text-center text-sm text-muted-foreground">
-              Chưa có ảnh nào phù hợp. Hãy bấm <strong>Nạp thư mục</strong> (mặc định <code>datasets/anh-ngoai</code>) ở trên để bắt đầu!
+              {(stats?.total_images ?? 0) === 0 ? (
+                <div className="space-y-3">
+                  <p>Kho ảnh hiện đang trống. Hãy tải ảnh thể thao của bạn lên để bắt đầu xây dựng kho ảnh.</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" onClick={() => uploadInputRef.current?.click()}>
+                      <Upload size={15} aria-hidden="true" />Nạp ảnh vào kho
+                    </Button>
+                  </div>
+                </div>
+              ) : hiddenLowCount > 0 ? (
+                <div className="space-y-3">
+                  <p className="font-medium text-foreground">
+                    Không tìm thấy ảnh khớp rõ ràng với &ldquo;{debouncedQuery}&rdquo;.
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Có {hiddenLowCount} ảnh có độ khớp rất thấp (dưới {formatPct(CLIP_MIN_SIMILARITY)}) đã được ẩn để tránh nhiễu.
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" variant="outline" onClick={resetAllFilters}>
+                      <X size={15} aria-hidden="true" />Xóa tìm kiếm
+                    </Button>
+                    <Button type="button" variant="ghost" className="text-xs" onClick={() => setShowLowSimilarity(true)}>
+                      Vẫn xem {hiddenLowCount} kết quả khớp thấp
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="font-medium text-foreground">Không có ảnh nào khớp với bộ lọc hiện tại.</p>
+                  <Button type="button" variant="outline" onClick={resetAllFilters}>
+                    <RotateCcw size={15} aria-hidden="true" />Đặt lại bộ lọc
+                  </Button>
+                </div>
+              )}
             </Card>
           ) : (
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-              {items.map((item) => (
-                <Card key={item.image_id} className="overflow-hidden rounded-2xl p-0">
-                  <div className="relative aspect-[4/3] overflow-hidden bg-muted/40">
-                    <img src={item.thumb_url} alt={`Ảnh ${item.label}`} loading="lazy" decoding="async" className="size-full object-cover" />
-                    {item.status === 'review' && item.label_source !== 'human' && (
-                      <span className="absolute top-2 left-2 rounded-full bg-amber-400/90 px-2 py-0.5 text-[11px] font-semibold text-slate-950">
-                        Cần xác nhận
-                      </span>
-                    )}
-                    {item.similarity !== null && (
-                      <span className="absolute top-2 right-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
-                        Khớp {pct.format(Math.max(0, item.similarity))}
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-1.5 p-3">
-                    <div className="flex items-baseline justify-between gap-2 text-sm">
-                      <span className="min-w-0 truncate font-medium capitalize" title={item.label}>
-                        {sportNameVi(item.label)}
-                      </span>
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {pct.format(item.calibrated_prob ?? item.top1_prob)}
-                      </span>
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
+              {visibleItems.map((item) => {
+                const prob = item.calibrated_prob ?? item.top1_prob
+                const isLowConf = prob < 0.6
+                const isLegacyLabel = isDevMode && item.status !== 'unknown' && !officialLabelSet.has(item.label)
+                const hasRule = Boolean(onOpenRuleDrawer && getSportRule(item.label))
+                return (
+                  <Card
+                    key={item.image_id}
+                    data-library-card="true"
+                    data-image-id={item.image_id}
+                    className="flex flex-col overflow-hidden rounded-2xl p-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxItem({
+                          image_id: item.image_id,
+                          file_url: item.file_url,
+                          thumb_url: item.thumb_url,
+                          label: item.label,
+                          prob,
+                          status: item.status,
+                        })
+                      }
+                      aria-label={`Xem chi tiết ảnh ${sportNameVi(item.label)}`}
+                      className="group relative aspect-[4/3] w-full overflow-hidden bg-muted/40 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                    >
+                      <LibraryThumb src={item.thumb_url} alt={`Ảnh ${sportNameVi(item.label)}`} className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]" />
+                      {item.status === 'review' && item.label_source !== 'human' && (
+                        <span className="absolute top-2 left-2 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-slate-950 shadow-xs">
+                          Cần xác nhận
+                        </span>
+                      )}
+                      {isLegacyLabel && (
+                        <span className="absolute bottom-2 left-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-medium text-slate-200 backdrop-blur-xs">
+                          Nhãn cũ
+                        </span>
+                      )}
+                      {item.similarity !== null && (
+                        <span className="absolute top-2 right-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums backdrop-blur-xs">
+                          Khớp {formatPct(Math.max(0, item.similarity))}
+                        </span>
+                      )}
+                    </button>
+                    <div className="flex flex-1 flex-col gap-2 p-2.5">
+                      <div className="flex items-baseline justify-between gap-1.5 text-xs sm:text-sm">
+                        <span className="min-w-0 truncate font-semibold text-foreground">
+                          {sportNameVi(item.label)}
+                        </span>
+                        {item.label_source === 'human' ? (
+                          <span className="shrink-0 rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                            Đã xác nhận
+                          </span>
+                        ) : (
+                          <span className={cn('shrink-0 text-[11px] font-semibold tabular-nums', isLowConf ? 'text-warning' : 'text-primary')}>
+                            {formatPct(prob)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-auto flex items-center gap-1">
+                        <Button
+                          variant="outline"
+                          className="h-8 min-h-0 min-w-0 flex-1 gap-1 px-2 py-0 text-[11px]"
+                          title="Tìm các ảnh tương tự trong kho"
+                          onClick={() => {
+                            setManualSearching(true)
+                            void searchSimilarById(item.image_id)
+                              .then((res) => {
+                                setItems(res.items)
+                                setTotalItems(res.items.length)
+                                setExpandedQuery('Ảnh giống ảnh đã chọn')
+                                setShowLowSimilarity(true)
+                              })
+                              .finally(() => setManualSearching(false))
+                          }}
+                        >
+                          <Sparkles size={12} className="shrink-0" aria-hidden="true" />
+                          <span>Ảnh giống</span>
+                        </Button>
+                        {hasRule && onOpenRuleDrawer && (
+                          <Button
+                            variant="outline"
+                            className="size-8 min-h-0 shrink-0 p-0 text-primary hover:bg-primary-soft"
+                            title={`Xem luật nhanh môn ${sportNameVi(item.label)}`}
+                            aria-label={`Xem luật môn ${sportNameVi(item.label)}`}
+                            onClick={() => onOpenRuleDrawer(item.label)}
+                          >
+                            <BookOpen size={14} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex gap-1.5 pt-1">
-                      <Button
-                        variant="outline"
-                        className="min-h-9 flex-1 py-1 text-xs"
-                        onClick={() => {
-                          setSearching(true)
-                          void searchSimilarById(item.image_id)
-                            .then((res) => {
-                              setItems(res.items)
-                              setTotalItems(res.items.length)
-                              setExpandedQuery('Ảnh giống ảnh đã chọn')
-                            })
-                            .finally(() => setSearching(false))
-                        }}
-                      >
-                        <Sparkles size={13} aria-hidden="true" />Tìm ảnh giống
-                      </Button>
-                      <Button
-                        variant="outline"
-                        className="min-h-9 px-2.5 py-1 text-xs text-emerald-400 hover:text-emerald-300"
-                        title="Xem mô hình 3D & trải nghiệm AR"
-                        aria-label={`Xem mô hình 3D AR cho môn ${sportNameVi(item.label)}`}
-                        onClick={() => setArSport(item.label)}
-                      >
-                        <Box size={14} aria-hidden="true" />
-                        <span className="hidden sm:inline">3D &amp; AR</span>
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
+                  </Card>
+                )
+              })}
             </div>
           )}
         </div>
       )}
 
-      {/* Sub-tab 2: Duplicate Detection & Best Shot */}
       {subTab === 'dedup' && (
         <div className="mt-4 space-y-4">
           <Card className="p-4 sm:p-5">
@@ -472,7 +758,7 @@ export function LibraryPage({ active }: { active: boolean }) {
               <div>
                 <h2 className="text-base font-semibold">Phát hiện ảnh trùng &amp; chọn ảnh đẹp nhất</h2>
                 <p className="text-xs text-muted-foreground">
-                  Gom các ảnh giống nhau (cắt, lật, chụp liên tiếp) và gợi ý ảnh nét, đủ sáng nhất để giữ lại.
+                  Gom các ảnh gần giống nhau và gợi ý ảnh nét, đủ sáng nhất để giữ lại.
                 </p>
               </div>
               <Button disabled={dedupRunning} onClick={() => void handleRunDedup()}>
@@ -485,7 +771,7 @@ export function LibraryPage({ active }: { active: boolean }) {
                 <div>Tổng ảnh: <strong>{dedupSummary.total_images}</strong></div>
                 <div>Số nhóm trùng: <strong>{dedupSummary.num_groups}</strong></div>
                 <div>Ảnh nên lưu trữ bớt: <strong>{dedupSummary.archived_candidates}</strong></div>
-                <div>Tỷ lệ giảm: <strong className="text-emerald-400">{pct.format(dedupSummary.reduction_rate)}</strong></div>
+                <div>Tỷ lệ giảm: <strong className="text-primary">{formatPct(dedupSummary.reduction_rate)}</strong></div>
               </div>
             )}
           </Card>
@@ -519,16 +805,29 @@ export function LibraryPage({ active }: { active: boolean }) {
                         m.is_best ? 'border-emerald-400/60 bg-emerald-500/10' : 'border-border bg-background/40',
                       )}
                     >
-                      <div className="relative aspect-square overflow-hidden rounded-lg bg-muted/40">
-                        <img src={m.thumb_url} alt="Ảnh trong nhóm trùng"className="size-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxItem({
+                            image_id: m.image_id,
+                            thumb_url: m.thumb_url,
+                            label: m.label,
+                            prob: m.confidence,
+                            status: 'unknown',
+                          })
+                        }
+                        aria-label="Phóng to ảnh trong nhóm trùng"
+                        className="group relative block aspect-square w-full overflow-hidden rounded-lg bg-muted/40 text-left"
+                      >
+                        <LibraryThumb src={m.thumb_url} alt="Ảnh trong nhóm trùng" className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]" />
                         {m.is_best && (
                           <span className="absolute top-2 left-2 rounded-full bg-emerald-500 px-2 py-0.5 text-[11px] font-semibold text-slate-950">
                             Ảnh đẹp nhất
                           </span>
                         )}
-                      </div>
+                      </button>
                       <p className="mt-2 text-muted-foreground tabular-nums">
-                        Tổng: <strong>{m.score_total.toFixed(2)}</strong> · Nét: {m.score_sharpness.toFixed(2)} · Sáng: {m.score_exposure.toFixed(2)}
+                        Tổng: <strong>{formatDec(m.score_total)}</strong> · Nét: {formatDec(m.score_sharpness)} · Sáng: {formatDec(m.score_exposure)}
                       </p>
                       <Button
                         variant={m.user_decision === 'keep' ? 'default' : 'outline'}
@@ -551,241 +850,105 @@ export function LibraryPage({ active }: { active: boolean }) {
         </div>
       )}
 
-      {/* Sub-tab 3: teach the AI (label correction + retrain) */}
-      {subTab === 'mlops' && (
-        <div className="mt-4 space-y-4">
-          <Card className="p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold">Dạy AI từ các lượt đóng góp</h2>
-                <p className="text-xs text-muted-foreground">
-                  Học tăng cường trên CPU kết hợp Replay Buffer bảo toàn độ chính xác. Lưu trữ 1 tệp duy nhất trên đĩa (<code>retrained_best.keras</code>).
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {versions.some((v) => v.is_active && v.version !== 'v1') && (
-                  <Button
-                    variant="outline"
-                    className="min-h-9 border-amber-400/50 px-3 text-xs text-amber-300 hover:bg-amber-500/10"
-                    onClick={() =>
-                      void promoteLibraryModelVersion('v1').then((res) => {
-                        setVersions(res.versions)
-                        toast.success('Đã hoàn tác (Rollback) về mô hình gốc ban đầu.')
-                      })
-                    }
-                  >
-                    <RotateCcw size={14} aria-hidden="true" />Rollback về mô hình gốc
-                  </Button>
+      {lightboxItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Chi tiết ảnh ${sportNameVi(lightboxItem.label)}`}
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-bold text-foreground">{sportNameVi(lightboxItem.label)}</h2>
+                {lightboxItem.prob !== null && (
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    Độ tin cậy: {formatPct(lightboxItem.prob)}
+                  </p>
                 )}
-                <Button disabled={retraining} onClick={() => void handleRetrain()}>
-                  {retraining ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> : <Sparkles size={16} />}
-                  Dạy lại AI
-                </Button>
               </div>
+              <Button variant="outline" className="size-10 shrink-0 p-0" aria-label="Đóng xem ảnh" onClick={() => setLightboxItem(null)}>
+                <X size={18} aria-hidden="true" />
+              </Button>
             </div>
-
-            <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-              💡 <strong>Kiến trúc MLOps tinh giản:</strong> Mọi phiên bản sau khi retrain đều được ghi đè tối ưu vào duy nhất file <code>data/models_registry/retrained_best.keras</code>, tránh phát sinh nhiều file nặng hàng chục MB. Toàn bộ lịch sử so sánh hiệu năng (Accuracy, Macro-F1 trước/sau) được lưu vết minh bạch trong cơ sở dữ liệu.
-            </div>
-
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="py-2 pr-3">Phiên bản</th>
-                    <th className="py-2 pr-3">Lượt đóng góp</th>
-                    <th className="py-2 pr-3">Độ chính xác (Trước → Sau)</th>
-                    <th className="py-2 pr-3">Macro-F1 (Trước → Sau)</th>
-                    <th className="py-2 pr-3">ECE (Trước → Sau)</th>
-                    <th className="py-2 pr-3">Temp (T)</th>
-                    <th className="py-2">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {versions.map((v) => {
-                    const accBefore = typeof v.metrics.eval_accuracy_before === 'number' ? pct.format(v.metrics.eval_accuracy_before) : null
-                    const accAfter = typeof v.metrics.eval_accuracy === 'number' ? pct.format(v.metrics.eval_accuracy) : null
-                    const f1Before = typeof v.metrics.eval_macro_f1_before === 'number' ? v.metrics.eval_macro_f1_before.toFixed(3) : null
-                    const f1After = typeof v.metrics.eval_macro_f1 === 'number' ? v.metrics.eval_macro_f1.toFixed(3) : null
-                    return (
-                      <tr key={v.version} className="border-b border-border/50">
-                        <td className="py-2 pr-3 font-semibold">
-                          {v.version} {v.version === 'v1' && <span className="font-normal text-muted-foreground">(Gốc)</span>}
-                          {v.is_active && <span className="ml-1.5 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">Active</span>}
-                        </td>
-                        <td className="py-2 pr-3 tabular-nums">{v.n_corrections_used}</td>
-                        <td className="py-2 pr-3 font-medium tabular-nums">
-                          {accBefore && accAfter ? `${accBefore} → ${accAfter}` : accAfter ?? 'Baseline'}
-                        </td>
-                        <td className="py-2 pr-3 tabular-nums">
-                          {f1Before && f1After ? `${f1Before} → ${f1After}` : f1After ?? '—'}
-                        </td>
-                        <td className="py-2 pr-3 tabular-nums">
-                          {typeof v.metrics.ece_before === 'number' && typeof v.metrics.ece_after === 'number'
-                            ? `${v.metrics.ece_before} → ${v.metrics.ece_after}`
-                            : '—'}
-                        </td>
-                        <td className="py-2 pr-3 tabular-nums">{v.temperature}</td>
-                        <td className="py-2">
-                          {!v.is_active ? (
-                            <Button
-                              variant="outline"
-                              className="min-h-8 px-2.5 py-1 text-xs"
-                              onClick={() =>
-                                void promoteLibraryModelVersion(v.version).then((res) => {
-                                  setVersions(res.versions)
-                                  toast.success(`Đã kích hoạt ${res.active_version}`)
-                                })
-                              }
-                            >
-                              {v.version === 'v1' ? 'Rollback về gốc' : 'Kích hoạt'}
-                            </Button>
-                          ) : (
-                            <span className="text-[11px] font-medium text-emerald-400">Đang dùng</span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
-          <Card className="p-4 sm:p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <Tag size={16} aria-hidden="true" />Ảnh chờ xác nhận ({reviewItems.length})
-              </h3>
-              <label className="flex cursor-pointer items-center gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  checked={includeAllReview}
-                  onChange={(e) => setIncludeAllReview(e.target.checked)}
+            <div className="bg-muted/30 p-3">
+              <div className="relative mx-auto flex max-h-[55svh] w-full items-center justify-center overflow-hidden rounded-xl bg-black/5">
+                <img
+                  src={lightboxItem.file_url ?? lightboxItem.thumb_url}
+                  alt={`Ảnh ${sportNameVi(lightboxItem.label)}`}
+                  className="max-h-[55svh] w-full rounded-xl object-contain"
                 />
-                Hiện tất cả ảnh đã nạp
-              </label>
-            </div>
-            {reviewItems.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Không còn ảnh nào cần xác nhận. Tích &ldquo;Hiện tất cả ảnh đã nạp&rdquo; để sửa tên môn của bất kỳ ảnh nào.
-              </p>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2">
-                {reviewItems.map((item) => (
-                  <div key={item.image_id} className="flex gap-3 rounded-2xl border border-border bg-background/40 p-3">
-                    <img src={item.thumb_url} alt={`Ảnh AI đoán là ${sportNameVi(item.top1_label)}`} className="size-24 shrink-0 rounded-xl object-cover" />
-                    <div className="min-w-0 flex-1 space-y-2 text-xs">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        {item.label_source === 'human' ? (
-                          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">Đã sửa tay</span>
-                        ) : item.status === 'review' ? (
-                          <span className="shrink-0 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">Cần xác nhận</span>
-                        ) : item.status === 'unknown' ? (
-                          <span className="shrink-0 rounded-full bg-slate-500/20 px-2 py-0.5 text-[11px] font-medium text-slate-300">Chưa rõ môn</span>
-                        ) : (
-                          <span className="shrink-0 rounded-full bg-slate-500/20 px-2 py-0.5 text-[11px] font-medium text-slate-300">AI tự gán</span>
-                        )}
-                      </div>
-                      <p className="text-muted-foreground">
-                        AI đoán: <span className="font-medium capitalize text-foreground">{sportNameVi(item.top1_label)} ({item.top1_label})</span> · {pct.format(item.calibrated_prob ?? item.top1_prob)}
-                      </p>
-                      <div className="flex gap-1.5">
-                        <select
-                          aria-label={`Sửa tên môn cho ảnh AI đoán là ${sportNameVi(item.top1_label)}`}
-                          value={item.label}
-                          onChange={(e) => {
-                            const nextLabel = e.target.value
-                            void setLibraryImageLabel(item.image_id, nextLabel)
-                              .then(() => {
-                                setReviewItems((prev) =>
-                                    prev.map((r) =>
-                                    r.image_id === item.image_id ? { ...r, label: nextLabel, label_source: 'human' } : r,
-                                  ),
-                                )
-                                void refreshStats()
-                                toast.success(`Đã lưu: ${sportNameVi(nextLabel)}`)
-                              })
-                              .catch((err) => toast.error(err instanceof Error ? err.message : 'Không thể lưu nhãn.'))
-                          }}
-                          className="min-h-9 min-w-0 flex-1 cursor-pointer truncate rounded-lg border border-border bg-card px-2 text-xs text-foreground transition-colors hover:border-primary/50"
-                        >
-                          {availableLabels.map((lbl) => (
-                            <option key={lbl} value={lbl} className="bg-card text-foreground">
-                              {sportNameVi(lbl)} ({lbl})
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          variant="outline"
-                          title="Xem mô hình 3D AR môn này"
-                          aria-label={`Xem 3D môn ${sportNameVi(item.label)}`}
-                          className="min-h-9 shrink-0 px-2.5 py-1 text-xs text-emerald-400 hover:text-emerald-300"
-                          onClick={() => setArSport(item.label)}
-                        >
-                          <Box size={14} aria-hidden="true" />
-                        </Button>
-                        <Button
-                          variant={item.label_source === 'human' ? 'default' : 'outline'}
-                          title="Xác nhận nhãn hiện tại"
-                          className="min-h-9 shrink-0 px-2.5 py-1 text-xs"
-                          onClick={() => {
-                            void setLibraryImageLabel(item.image_id, item.label)
-                              .then(() => {
-                                setReviewItems((prev) =>
-                                  prev.map((r) =>
-                                    r.image_id === item.image_id ? { ...r, label_source: 'human' } : r,
-                                  ),
-                                )
-                                void refreshStats()
-                                toast.success(`Đã xác nhận: ${sportNameVi(item.label)}`)
-                              })
-                              .catch((err) => toast.error(err instanceof Error ? err.message : 'Không thể lưu nhãn.'))
-                          }}
-                        >
-                          <CheckCircle2 size={14} aria-hidden="true" />
-                        </Button>
-                        <Button
-                          variant="outline"
-                          title="Xóa ảnh lỗi / không phải thể thao khỏi thư viện"
-                          aria-label="Xóa ảnh này khỏi thư viện"
-                          className="min-h-9 shrink-0 px-2.5 py-1 text-xs text-destructive"
-                          onClick={() => {
-                            void deleteLibraryImage(item.image_id)
-                              .then(() => {
-                                setReviewItems((prev) => prev.filter((r) => r.image_id !== item.image_id))
-                                void refreshStats()
-                                toast.success('Đã xóa ảnh khỏi thư viện')
-                              })
-                              .catch((err) => toast.error(err instanceof Error ? err.message : 'Không thể xóa ảnh.'))
-                          }}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </div>
+                {camOpen && camResult && (
+                  <img
+                    src={`data:image/png;base64,${camResult.overlay_png_base64}`}
+                    alt={`Grad-CAM cho ${sportNameVi(lightboxItem.label)}`}
+                    style={{ opacity: camOpacity / 100 }}
+                    className="pointer-events-none absolute inset-0 mx-auto max-h-[55svh] w-full rounded-xl object-contain"
+                  />
+                )}
+                {camOpen && camLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/45 text-sm font-medium text-white backdrop-blur-xs">
+                    <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />
+                    Đang tạo bản đồ Grad-CAM…
                   </div>
-                ))}
+                )}
               </div>
-            )}
-          </Card>
+              {camOpen && camError && (
+                <p role="alert" className="mt-2 text-center text-xs text-destructive">{camError}</p>
+              )}
+              {camOpen && camResult && (
+                <div className="mt-3 space-y-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-primary">Vùng đỏ là nơi AI chú ý</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      Dự đoán: {sportNameVi(camResult.label)} ({formatPct(camResult.confidence)})
+                    </span>
+                  </div>
+                  <label className="flex items-center justify-between gap-3 text-muted-foreground">
+                    <span>Độ đậm lớp phủ</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={camOpacity}
+                      onChange={(e) => setCamOpacity(Number(e.target.value))}
+                      className="h-2 w-40 accent-[var(--primary)]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-3">
+              <Button
+                type="button"
+                variant={camOpen ? 'default' : 'outline'}
+                className="min-h-10 text-xs font-semibold"
+                onClick={() => void handleToggleDetailGradcam()}
+              >
+                <Focus size={15} aria-hidden="true" />
+                {camOpen ? 'Tắt Grad-CAM' : 'Grad-CAM · Vùng AI chú ý'}
+              </Button>
+              {onOpenRuleDrawer && getSportRule(lightboxItem.label) && (
+                <Button
+                  variant="outline"
+                  className="min-h-10 text-xs text-primary"
+                  onClick={() => {
+                    const sport = lightboxItem.label
+                    setLightboxItem(null)
+                    onOpenRuleDrawer(sport)
+                  }}
+                >
+                  <BookOpen size={15} aria-hidden="true" />Xem luật nhanh
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
       )}
-
-      {(() => {
-        if (!arSport) return null
-        const availability = getArAvailability(arSport, false, sports3d)
-        if (!availability.enabled) return null
-        return (
-          <SportArDialog
-            key={arSport}
-            label={arSport}
-            asset={availability.asset}
-            returnFocusRef={{ current: null }}
-            onClose={() => setArSport(null)}
-          />
-        )
-      })()}
     </>
   )
 }

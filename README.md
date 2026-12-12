@@ -1,8 +1,13 @@
 # SportSnap
 
-Ứng dụng nhận diện môn thể thao qua ảnh, sử dụng FastAPI và React + TypeScript.
-Slice 5 bổ sung xem 3D và Web AR từ kết quả Quét và lightbox phân loại hàng loạt.
-Slice 7 bổ sung Docker và CI để bàn giao; Slice 6 chưa được triển khai.
+Ứng dụng nhận diện **20 môn thể thao** qua hình ảnh (FastAPI backend + React/TypeScript frontend), thực hiện cho học phần **Thị giác máy tính & Ứng dụng (Đề tài số 16 · Nhóm 08 · DHKHMT19ATT · IUH)**.
+
+Tính năng chính của bản hoàn thiện (Kaggle v4 · `run_id 14e750492fc9`):
+- **Nhận diện ảnh đơn, chụp camera đa khung hình (mặc định Toàn khung, tùy chọn Cắt vuông) & phân loại hàng loạt (Bulk ZIP/CSV)** trên mô hình mặc định MobileNetV2 Kaggle v4 (`9,72 MB`, Test `96,60%`, 20 lớp sạch gồm `american football` và `soccer`).
+- **So sánh trực tiếp 4 mô hình trên cùng một ảnh (`MobileNetV2`, `ResNet50`, `ResNet18`, `CNN_Scratch`)** và **giải thích trực quan Grad-CAM theo yêu cầu** (`/api/explain`, hỗ trợ tải ảnh PNG) kèm Top-3 xác suất và ngưỡng cảnh báo không chắc chắn (`0,60`).
+- **Xem 3D tương tác (26 mô hình GLB tự dựng bằng Blender 5.2), Live Camera AR** (tỷ lệ `0.7×/1.0×/1.4×`, chụp ảnh AR PNG) và **20 Mini-Game AR** (gồm game 3D Three.js *Bóng rổ* & *Sút phạt đền Bóng đá* tải lười `React.lazy`, cùng 18 game Canvas có đường ngắm + thủ môn).
+- **Trang Thống kê thực nghiệm (`/api/insights` & `/api/insights/extended`)**: so sánh 4 kiến trúc (`ResNet50 97,40%`, `MobileNetV2 96,60%`, `ResNet18 95,80%`, `CNN_Scratch 82,40%`), Group 5-Fold CV (`ResNet18`), Multi-seed 4 mô hình, `anh-ngoai`, DeepLabV3 Background Ablation, **Color Ablation (ảnh màu vs ảnh xám vs hoán đổi kênh R↔B)** và đối chiếu Grad-CAM 4 mô hình.
+- **Giao diện Sáng / Tối gọn gàng (4 tab chính)**, lịch sử phiên quét cục bộ (trong RAM), Docker Compose và CI tự động (`233` backend pytest + `247` frontend unit tests).
 
 ## Run it
 
@@ -93,8 +98,9 @@ Mở [SportSnap](http://localhost:5173). Vite chuyển tiếp `/api` tới
 `http://localhost:8000`. Trang Quét mở camera sau khi được cấp quyền, ưu tiên camera
 sau với độ phân giải ưu tiên 1280×720, không thu âm. Bấm **Quét đa khung hình**
 để đợi video có dữ liệu và warmup khoảng 500 ms, rồi chụp 4 khung hình cách nhau
-khoảng 300 ms và gửi tới `/api/scan`. Mỗi frame được cắt vuông ở giữa theo kích
-thước video gốc, scale một lần thành 448×448 và nén JPEG chất lượng 0.95.
+khoảng 300 ms và gửi tới `/api/scan`. Mặc định mỗi frame giữ **Toàn khung** (scale cạnh dài
+về tối đa 448 px, khớp phân phối resize toàn ảnh lúc huấn luyện) và có nút chuyển sang
+**Cắt vuông** (448×448) nếu cần phóng vào trung tâm, nén JPEG chất lượng 0.95.
 Để giữ toàn bộ payload dưới 1,5 MB (có chừa dung lượng cho multipart), ứng dụng lần
 lượt giảm chất lượng xuống 0.90, 0.85, rồi giảm còn 3 hoặc tối thiểu 2 khung hình;
 luôn giữ 448×448, nếu vẫn quá lớn sẽ báo lỗi trước khi gửi.
@@ -183,6 +189,65 @@ Scene Viewer trên Android và Quick Look trên iOS là trình xem gốc, không
 HTML/overlay của trang: tên môn được bảo đảm ở dialog trước khi vào AR, không bảo đảm
 trong hai trình xem này. iOS dùng USDZ tạo lúc chạy từ GLB, có thể phải chờ lần đầu;
 không thêm/sửa asset. Xem [giới hạn DOM và các chế độ AR của model-viewer](https://modelviewer.dev/examples/augmentedreality/).
+
+### Trò chơi AR tương tác cho 20 môn (Interactive AR)
+
+Người chơi có thể tương tác trực tiếp với cả 20 môn thể thao qua tab **"🎮 Chơi & xem AR"** trong dialog AR.
+
+#### 1. Ba kiểu chơi chính
+- **Chế độ vuốt (`shoot` - 7 môn: football, golf, hockey, field hockey, archery, polo, volleyball):**
+  - Người chơi vuốt lên màn hình: hướng vuốt xác định góc ném/sút, tốc độ vuốt xác định lực/khoảng cách xa gần.
+  - 8 lượt thực hiện. Mỗi lần trúng đích được tính điểm (+2; riêng bắn cung tính theo vòng 10/7/4); từ chuỗi trúng liên tiếp thứ 3 trở đi nhận thêm điểm thưởng chuỗi (+1).
+- **Chế độ canh nhịp (`timing` - 5 môn: baseball, tennis, high jump, uneven bars, figure skating women):**
+  - Con trỏ chuyển động qua lại; người chơi chạm khi con trỏ đi vào vùng xanh.
+  - Phân cấp chuẩn xác: ngay giữa vùng = **HOÀN HẢO (+3)**, trong vùng = **TỐT (+1)**, ngoài vùng = **TRƯỢT**.
+  - Vùng xanh tự động thu hẹp 8% sau mỗi lần thành công liên tiếp (tối thiểu 8%).
+  - Môn **nhảy cao (high jump)** có xà hiển thị trực quan và nâng dần độ cao (bắt đầu từ 1.80 m, +0.05 m sau mỗi lần vượt xà thành công). Hỗ trợ phím Space / Enter trên bàn phím.
+- **Chế độ chạm liên tục (`mash` - 7 môn: swimming, canoe slamon, rollerblade racing, roller derby, formula 1 racing, olympic wrestling, boxing):**
+  - Đua tốc độ trong 10 giây (với 0.7 giây đếm lùi chuẩn bị). Người chơi chạm liên tục để đẩy thanh tiến độ về đích trước đối thủ.
+  - Về đích trước đối thủ nhận 100 điểm + 10 điểm cho mỗi giây còn lại. Thua nhận điểm theo phần trăm quãng đường hoàn thành (tối đa 50 điểm). Hỗ trợ phím Space / Enter.
+- **Bóng rổ 3D (`basketball`):**
+  - Trò chơi chuyên biệt bằng Three.js mô phỏng vật lý 3D: vuốt để ném bóng với lực phóng 3D và backspin, va chạm bảng rổ, vành rổ, lưới, nảy sàn và hiệu ứng pháo hoa ăn mừng khi vào rổ.
+  - Vòng đời Three.js bền vững: scene dựng 1 lần duy nhất, độ mờ sàn cập nhật qua ref khi bật/tắt camera mà không làm reset scene; dọn dẹp đầy đủ geometry/material/texture để tránh rò bộ nhớ.
+
+#### 2. Cách chỉnh độ khó trong `frontend/src/lib/interactive-ar/games.ts`
+Toàn bộ thông số game và luật chơi được định nghĩa thuần túy (pure data & pure functions) trong `frontend/src/lib/interactive-ar/games.ts`:
+- **Chế độ `shoot`:**
+  - `targetRadius`: bán kính vùng trúng (tỉ lệ theo chiều rộng màn hình, ví dụ `0.13` cho golf, `0.20` cho hockey).
+  - `targetSpeed`: tốc độ di chuyển ngang của mục tiêu (chu kỳ quét/giây, `0` là đứng yên).
+  - `rings`: bật tính điểm theo vòng tròn đồng tâm (cho bắn cung).
+- **Chế độ `timing`:**
+  - `zone`: độ rộng vùng xanh ban đầu (tỉ lệ 0..1 của thanh trượt, ví dụ `0.20` - `0.24`).
+  - `sweepSpeed`: tốc độ con trỏ quét qua lại (chu kỳ/giây, ví dụ `0.70` - `0.85`).
+- **Chế độ `mash`:**
+  - `goal`: tổng số lượt chạm cần để về đích (ví dụ `35` - `48`).
+  - `seconds`: thời gian tối đa (mặc định 10 giây).
+  - `rival`: tốc độ đối thủ (lượt chạm/giây, ví dụ `3.1` - `4.4`).
+  * Quy tắc cân bằng: tỉ lệ `goal / seconds <= 6` để người chơi bình thường có tỉ lệ thắng khoảng 40–60%.
+
+#### 3. Cách thêm game cho môn mới
+1. Mở `frontend/src/lib/interactive-ar/games.ts`, thêm cấu hình môn mới vào `SPORT_GAMES`:
+   ```ts
+   'new sport': {
+     mode: 'shoot', // hoặc 'timing' | 'mash'
+     title: 'Tên game tiếng Việt',
+     hint: 'Gợi ý hướng dẫn ngắn gọn',
+     icon: '🏸',
+     prop: '🏸',
+     accent: '#1e3a8a',
+     targetKind: 'goal',
+     targetRadius: 0.18,
+     targetSpeed: 0.25,
+   }
+   ```
+2. Thêm tên hiển thị tiếng Việt trong `frontend/src/lib/sport-names.ts` (nếu chưa có).
+3. Chạy `npm test` để xác nhận test `every one of the 20 classes has an interactive game` và các kiểm tra ràng buộc đều vượt qua.
+4. Giao diện tự động phân tách bundle bằng `lazy()` và hiển thị tab trò chơi tương ứng.
+
+#### 4. Quản lý camera và bộ nhớ
+- Hook `useCameraBackground` quản lý camera nền sau canvas/Three.js, tự động dừng mọi track khi unmount.
+- Cơ chế handoff giữa màn hình Quét và Dialog sử dụng độ trễ `CAMERA_AR_RELEASE_MS` (400 ms) kèm cơ chế tự động thử lại 1 lần nếu thiết bị phần cứng chưa kịp giải phóng.
+- Điểm kỷ lục được lưu riêng theo từng môn trong `localStorage` (`sportsnap.ar-best.<label>`).
 
 Chạy backend và Vite theo phần Run it phía trên. Máy tính cần `cloudflared` đã cài;
 mở terminal thứ ba và giữ lệnh này chạy:
@@ -420,7 +485,13 @@ cd ../frontend
 npx tsc --noEmit
 npm run build
 npm test
+
+# Chạy kiểm thử tự động E2E cho 20 môn AR và vòng đời camera (Playwright)
+npx playwright install chromium
+npm run test:e2e
 ```
+
+Bộ kiểm tra E2E tự động (`npm run test:e2e`) gồm 26 kịch bản trên Playwright giả lập thiết bị di động Pixel 7 (hỗ trợ cảm ứng, video stream giả lập và mock API), kiểm tra toàn bộ 20 môn thể thao tương tác AR và 6 trường hợp kiểm thử vòng đời camera (mở camera nền, đóng dialog nhả track, bật/tắt camera không mất ván, từ chối quyền chỉ hỏi 1 lần, thử lại camera bận, và handoff camera giữa màn Quét với dialog AR). Kết quả đo được lưu tự động vào `frontend/e2e-report/results.json`.
 
 Bộ kiểm tra xác nhận trạng thái, suy luận, tiền xử lý, EXIF, ngưỡng không chắc chắn,
 định dạng ảnh, ảnh hỏng, giới hạn dung lượng, CORS và phục vụ frontend.
@@ -541,3 +612,41 @@ Giai đoạn mở rộng chạy cục bộ trên CPU (`ResNet50` mặc định q
   ```powershell
   .\backend\.venv\Scripts\python.exe -c "from sportsnap_lib.config import LibrarySettings; from sportsnap_lib.db import init_db; from sportsnap_lib.registry import ensure_initial_version; s=LibrarySettings(); c=init_db(s.db_path); print(ensure_initial_version(c, s).version)"
   ```
+
+## Kết quả thực nghiệm Kaggle v3 & Thí nghiệm giải thích
+
+Toàn bộ số liệu hiển thị trên trang **Phân tích** được đọc trực tiếp từ `backend/data/experiments.json`, `backend/data/kaggle_experiment_summary.json`, `backend/data/ablation_per_class.csv` và `backend/data/color_ablation.json` (bộ dữ liệu sạch `6.900` ảnh: `6.000 train / 300 valid / 500 test + 100 anh-ngoai`, `0` cặp rò rỉ pHash).
+
+| Mô hình | Val Acc | Test Acc (`n=500`) | Ảnh ngoài Top-1 / Top-5 (`n=100`) | Color Ablation: Ảnh xám (`-đ.p.t`) | Color Ablation: Đổi kênh R↔B (`-đ.p.t`) |
+|---|---:|---:|---:|---:|---:|
+| **ResNet50** | `98,00%` | `97,80%` *(98,00% local eval)* | `96,0%` / `100,0%` | `89,80%` (`-8,20`) | `88,40%` (`-9,60`) |
+| **MobileNetV2** *(chọn theo Val · deploy 9,27 MB)* | `98,67%` | `96,60%` | `92,0%` / `99,0%` | `82,40%` (`-14,20`) | `82,60%` (`-14,00`) |
+| **CNN_Scratch** | `87,67%` | `83,40%` *(84,40% local eval)* | `67,0%` / `88,0%` | `23,00%` (`-61,40`) | `39,60%` (`-44,80`) |
+
+- **Ensemble (MobileNetV2 + ResNet50):** Test Accuracy **`98,60%`**; **Stratified 5-Fold CV (ResNet50, `n=6.800`):** **`97,63% ± 0,33%`** (OOF Macro-F1 `0,98`).
+- **DeepLabV3 Background Ablation (MobileNetV2, `n=800`):** Ảnh gốc `97,12%` → Chỉ còn nền `57,50%`, Chỉ còn người `59,00%` (tỷ lệ năng lượng Grad-CAM nằm trong vùng người trung bình `39,19%`).
+- **Tái lập bảng thực nghiệm và thí nghiệm Color Ablation cục bộ:**
+  ```powershell
+  .\backend\.venv\Scripts\python.exe backend\scripts\build_experiments.py
+  .\backend\.venv\Scripts\python.exe backend\scripts\run_color_ablation.py
+  ```
+
+## Cấu trúc đóng gói nộp đồ án môn học (`.RAR`)
+
+Thư mục chuẩn bị nộp đặt tại `DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN/`:
+
+```text
+DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN.rar
+├── DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN.docx  (bổ sung bản Word cuối + .pdf nếu nộp kèm)
+├── DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN.pptx  (bổ sung slide thuyết trình)
+└── Source_code/
+    ├── notebook.ipynb          (80 cells, 52 code cells đã chạy đầy đủ output & biểu đồ, gồm Mục 12.9 Color Ablation)
+    └── link_colab.txt          (link GitHub & Kaggle — nhớ bật chế độ công khai trước khi nộp)
+```
+
+Sau khi đặt đủ file `.docx` và `.pptx` vào thư mục trên, đóng gói `.RAR` bằng WinRAR CLI từ thư mục gốc dự án:
+
+```powershell
+& "C:\Program Files\WinRAR\Rar.exe" a -r -ep1 DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN.rar DHKHMT19ATT_Nhom08_XayDungUngDungPhanLoaiMonTheThaoQuaHinhAnhBangCNN
+```
+

@@ -143,9 +143,48 @@ def test_insights_schema_sources_and_files(real_client: TestClient) -> None:
     expected = json.loads((BACKEND / "data/experiments.json").read_text(encoding="utf-8"))
     assert response.json() == expected
     data = InsightsResponse.model_validate(response.json())
-    assert {model.name for model in data.models} == {"CNN_Scratch", "MobileNetV2", "ResNet50"}
+    assert {model.name for model in data.models} == {"CNN_Scratch", "MobileNetV2", "ResNet18", "ResNet50"}
     assert data.selected_model == "MobileNetV2"
-    assert all(model.latency_ms is None and model.params_m is None and model.size_mb is None for model in data.models)
+    ver = json.loads((BACKEND / "data/model_verification.json").read_text(encoding="utf-8"))
+    ver_by_id = {entry["id"]: entry for entry in ver["models"]}
+    expected_latencies = {
+        "MobileNetV2": float(ver_by_id["legacy_mobilenet_v2"]["latency_ms"]),
+        "ResNet50": float(ver_by_id["resnet50_finetune"]["latency_ms"]),
+        "ResNet18": float(ver_by_id["resnet18_finetune"]["latency_ms"]),
+        "CNN_Scratch": float(ver_by_id["cnn_scratch"]["latency_ms"]),
+    }
+    for model in data.models:
+        assert model.accuracy is not None and 0 <= model.accuracy <= 1
+        assert model.val_accuracy is not None and 0 <= model.val_accuracy <= 1
+        assert model.macro_f1 is not None and 0 <= model.macro_f1 <= 1
+        assert model.params_m is not None and model.params_m > 0
+        assert model.size_mb is not None and model.size_mb > 0
+        assert model.latency_ms == pytest.approx(expected_latencies[model.name])
+    assert data.model_splits is not None
+    assert set(data.model_splits.keys()) == {"CNN_Scratch", "MobileNetV2", "ResNet18", "ResNet50"}
+    for split in data.model_splits.values():
+        assert split.count == 500
+        assert len(split.labels) == 20
+        assert sum(sum(row) for row in split.confusion_matrix) == 500
+        correct = sum(split.confusion_matrix[i][i] for i in range(len(split.labels)))
+        assert split.accuracy == pytest.approx(correct / 500)
+    assert data.color_ablation is not None
+    assert data.color_ablation.n_test == 500
+    assert len(data.color_ablation.models) == 4
+    assert len(data.color_ablation.per_class_mobilenet_v2) == 20
+    assert data.color_ablation.chart_image is not None
+    chart_resp = real_client.get(f"/api/insights/files/{data.color_ablation.chart_image}")
+    assert chart_resp.status_code == 200 and chart_resp.headers["content-type"] == "image/png"
+    assert len(data.gradcam_gallery) == 12
+    assert any(item.true == item.pred for item in data.gradcam_gallery)
+    assert any(item.true != item.pred for item in data.gradcam_gallery)
+    for item in data.gradcam_gallery:
+        assert "/" not in item.image and "\\" not in item.image
+        assert item.note.strip()
+        gallery_resp = real_client.get(f"/api/insights/files/{item.image}")
+        assert gallery_resp.status_code == 200 and gallery_resp.headers["content-type"] == "image/png"
+        with Image.open(BytesIO(gallery_resp.content)) as panel_img:
+            assert panel_img.width > panel_img.height
     assert real_client.get("/api/insights/files/cm.png").headers["content-type"] == "image/png"
     for name in ("%2e%2e%2fexperiments.json", "%2e%2e%5csummary.csv", "missing.png"):
         response = real_client.get(f"/api/insights/files/{name}")
@@ -207,3 +246,116 @@ def test_gradcam_supports_resnet_conv5_block3_out_and_preprocess(image_bytes: by
     assert result.heatmap.shape == (224, 224)
     assert np.isfinite(result.heatmap).all()
     assert result.explanation.label in {"a", "b"}
+
+
+def test_gradcam_supports_resnet18_layer4_1_out_and_preprocess(image_bytes: bytes) -> None:
+    import tensorflow as tf
+
+    inputs = tf.keras.Input((224, 224, 3))
+    conv = tf.keras.layers.Conv2D(4, 3, padding="same", name="layer4_1_conv2")(inputs)
+    out = tf.keras.layers.ReLU(name="layer4_1_out")(conv)
+    base = tf.keras.Model(inputs, out, name="resnet18")
+    outer_input = tf.keras.Input((224, 224, 3))
+    outputs = tf.keras.layers.Dense(2, activation="softmax")(
+        tf.keras.layers.GlobalAveragePooling2D()(base(outer_input))
+    )
+    model = tf.keras.Model(outer_input, outputs)
+    result = explain_image(image_bytes, model, ["a", "b"], 0.6, preprocess="resnet18")
+    assert result.heatmap.shape == (224, 224)
+    assert np.isfinite(result.heatmap).all()
+    assert result.explanation.label in {"a", "b"}
+
+
+def test_extended_insights_and_gradcam_comparison_image(real_client: TestClient) -> None:
+    response = real_client.get("/api/insights/extended")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert len(payload["class_names"]) == 20
+    assert {m["name"] for m in payload["models"]} == {"ResNet50", "MobileNetV2", "ResNet18", "CNN_Scratch"}
+    assert payload["kfold"]["model"] == "ResNet18"
+    assert payload["kfold"]["mean"] == pytest.approx(0.9578)
+    assert payload["phash_check"]["near_pairs_le_5"] == 0
+    assert len(payload["external_eval"]) == 4
+    assert len(payload["ablation_per_class"]) == 20
+    assert payload["gradcam_comparison_image"] == "gradcam_compare_4models.png"
+    img_resp = real_client.get("/api/insights/files/gradcam_compare_4models.png")
+    assert img_resp.status_code == 200
+    assert img_resp.headers["content-type"] == "image/png"
+    assert payload["color_ablation"] is not None
+    assert payload["color_ablation"]["n_test"] == 500
+    assert len(payload["color_ablation"]["models"]) == 4
+    assert len(payload["color_ablation"]["per_class_mobilenet_v2"]) == 20
+    color_img_resp = real_client.get(f"/api/insights/files/{payload['color_ablation']['chart_image']}")
+    assert color_img_resp.status_code == 200
+    assert color_img_resp.headers["content-type"] == "image/png"
+
+
+@pytest.mark.parametrize("dev_token", ["secret_explain_token", None, ""])
+def test_explain_and_gradcam_support_model_id_and_auth(
+    tmp_path: Path,
+    image_bytes: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    dev_token: str | None,
+) -> None:
+    import tensorflow as tf
+
+    (tmp_path / "models").mkdir(parents=True)
+    (tmp_path / "backend" / "models").mkdir(parents=True)
+    (tmp_path / "frontend" / "dist").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "insights").mkdir(parents=True)
+    (tmp_path / "backend" / "data" / "experiments.json").write_text("{}", encoding="utf-8")
+
+    labels = ["archery", "boxing"]
+    (tmp_path / "models" / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
+    (tmp_path / "backend" / "models" / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
+    (tmp_path / "backend" / "models" / "best_model.keras").write_bytes(b"mnv2")
+    (tmp_path / "models" / "cnn_scratch_best.keras").write_bytes(b"cnn")
+
+    inputs = tf.keras.Input(shape=(224, 224, 3))
+    conv = tf.keras.layers.Conv2D(2, 3, activation="relu", name="last_conv")(inputs)
+    gap = tf.keras.layers.GlobalAveragePooling2D()(conv)
+    outputs = tf.keras.layers.Dense(2, activation="softmax")(gap)
+    real_tiny_cnn = tf.keras.Model(inputs, outputs)
+
+    seen_loads: list[str] = []
+
+    def fake_loader(path: Path) -> object:
+        seen_loads.append(path.name)
+        return real_tiny_cnn
+
+    monkeypatch.setattr("app.main.load_keras_model", fake_loader)
+    settings = Settings(
+        _env_file=None,
+        BASE_DIR=tmp_path,
+        MODEL_PATH=Path("backend/models/best_model.keras"),
+        LABELS_PATH=Path("backend/models/labels.json"),
+        PREPROCESS="mobilenet_v2",
+        DEV_TOKEN=dev_token,
+    )
+
+    with TestClient(create_app(settings)) as client:
+        files = {"file": ("sample.png", image_bytes, "image/png")}
+        if dev_token:
+            forbidden = client.post("/api/explain?model_id=cnn_scratch", files=files)
+            assert forbidden.status_code == 403
+            assert forbidden.json()["error"]["code"] == "forbidden"
+
+            headers = {"X-Dev-Token": dev_token}
+            missing = client.post("/api/explain?model_id=nonexistent", files=files, headers=headers)
+            assert missing.status_code == 404
+            assert missing.json()["error"]["code"] == "model_not_found"
+
+            resp = client.post("/api/explain?model_id=cnn_scratch", files=files, headers=headers)
+            assert resp.status_code == 200, resp.text
+            alias_resp = client.post("/api/gradcam?model_id=cnn_scratch", files=files, headers=headers)
+            assert alias_resp.status_code == 200, alias_resp.text
+        else:
+            resp = client.post("/api/explain?model_id=cnn_scratch", files=files)
+            assert resp.status_code == 200, resp.text
+            alias_resp = client.post("/api/gradcam?model_id=cnn_scratch", files=files)
+            assert alias_resp.status_code == 200, alias_resp.text
+
+        payload = resp.json()
+        assert payload["label"] in labels
+        assert len(payload["overlay_png_base64"]) > 20
+        assert "cnn_scratch_best.keras" in seen_loads

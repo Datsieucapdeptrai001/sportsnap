@@ -31,5 +31,9 @@ backend/models/*
 **/dataset
 /models
 /scratch
+/data
+/all_sportsnap_outputs
+/Claude outputs
 **/*.zip
 **/*.ipynb
+**/*.docx

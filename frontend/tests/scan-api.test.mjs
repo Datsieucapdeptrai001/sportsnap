@@ -16,6 +16,15 @@ test('scan uses repeated files fields, JPEG filenames and the abort signal', asy
   assert.deepEqual(await scanFrames([new Blob(['1']), new Blob(['2'])], controller.signal), result)
 })
 
+test('scan passes model_id query parameter when specified', async (t) => {
+  const result = { label: 'soccer', agreement: 1, per_frame: [] }
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url, '/api/scan?model_id=resnet18_finetune')
+    return Response.json(result)
+  })
+  assert.deepEqual(await scanFrames([new Blob(['1']), new Blob(['2'])], undefined, 'resnet18_finetune'), result)
+})
+
 test('gallery upload continues to use predict with one file field', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, '/api/predict')

@@ -10,7 +10,7 @@ from typing import Literal
 from app.core.config import PROJECT_ROOT
 
 
-PreprocessMode = Literal["mobilenet_v2", "resnet50", "none"]
+PreprocessMode = Literal["mobilenet_v2", "resnet50", "resnet18", "none"]
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
     ModelManifest(
         id="legacy_mobilenet_v2",
         display_name="MobileNetV2 (SportSnap · 20 môn chuẩn)",
-        description="Mô hình chính thức của đề tài SportSnap (20 môn chuẩn theo báo cáo, tối ưu cho CPU)",
+        description="Mô hình triển khai mặc định SportSnap v4 (MobileNetV2 · Val 97.67%, Test 96.60%, 9.72 MB, tối ưu CPU)",
         model_rel_path="backend/models/best_model.keras",
         labels_rel_path="backend/models/labels.json",
         preprocess="mobilenet_v2",
@@ -56,8 +56,8 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
     ),
     ModelManifest(
         id="mobilenet_v2_finetune",
-        display_name="MobileNetV2 Fine-tune (20 môn mới)",
-        description="Tinh chỉnh MobileNetV2 nhẹ trên bộ 20 môn mới",
+        display_name="MobileNetV2 Fine-tune (20 môn v4)",
+        description="Tinh chỉnh MobileNetV2 nhẹ trên bộ 20 môn v4 (Val 97.67%, Test 96.60%)",
         model_rel_path="models/MobileNetV2_finetune_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="mobilenet_v2",
@@ -67,8 +67,8 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
     ),
     ModelManifest(
         id="mobilenet_v2_head",
-        display_name="MobileNetV2 Head (20 môn mới)",
-        description="Huấn luyện phần đầu MobileNetV2 trên bộ 20 môn mới",
+        display_name="MobileNetV2 Head (20 môn v4)",
+        description="Huấn luyện phần đầu MobileNetV2 đóng băng trên bộ 20 môn v4",
         model_rel_path="models/MobileNetV2_head_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="mobilenet_v2",
@@ -78,8 +78,8 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
     ),
     ModelManifest(
         id="resnet50_finetune",
-        display_name="ResNet50 Fine-tune (20 môn mới)",
-        description="Tinh chỉnh ResNet50 chuẩn (276.9 MB / 264.1 MiB) với tiền xử lý resnet50",
+        display_name="ResNet50 Fine-tune (20 môn v4)",
+        description="Tinh chỉnh ResNet50 v4 (Val 97.67%, Test 97.40%, Ảnh ngoài 96%) với tiền xử lý resnet50",
         model_rel_path="models/ResNet50_finetune_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="resnet50",
@@ -89,8 +89,8 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
     ),
     ModelManifest(
         id="resnet50_head",
-        display_name="ResNet50 Head (20 môn mới)",
-        description="Huấn luyện phần đầu ResNet50 với backbone đóng băng",
+        display_name="ResNet50 Head (20 môn v4)",
+        description="Huấn luyện phần đầu ResNet50 với backbone đóng băng (v4)",
         model_rel_path="models/ResNet50_head_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="resnet50",
@@ -99,9 +99,31 @@ MODEL_MANIFESTS: tuple[ModelManifest, ...] = (
         tau_low=0.40,
     ),
     ModelManifest(
+        id="resnet18_finetune",
+        display_name="ResNet18 Fine-tune (20 môn v4)",
+        description="Tinh chỉnh ResNet18 v4 (trọng số ImageNet torchvision · Val 96.00%, Test 95.80%)",
+        model_rel_path="models/ResNet18_finetune_best.keras",
+        labels_rel_path="models/labels.json",
+        preprocess="resnet18",
+        temperature=1.0,
+        tau_high=0.75,
+        tau_low=0.40,
+    ),
+    ModelManifest(
+        id="resnet18_head",
+        display_name="ResNet18 Head (20 môn v4)",
+        description="Huấn luyện phần đầu ResNet18 với backbone đóng băng (v4)",
+        model_rel_path="models/ResNet18_head_best.keras",
+        labels_rel_path="models/labels.json",
+        preprocess="resnet18",
+        temperature=1.0,
+        tau_high=0.75,
+        tau_low=0.40,
+    ),
+    ModelManifest(
         id="cnn_scratch",
-        display_name="CNN Scratch (Tự xây dựng · 20 môn mới)",
-        description="Mạng CNN tự xây dựng từ đầu (tích hợp Rescaling 1/255)",
+        display_name="CNN Scratch (Tự xây dựng · 20 môn v4)",
+        description="Mạng CNN tự xây dựng từ đầu v4 (Test 82.40%, tích hợp Rescaling 1/255)",
         model_rel_path="models/cnn_scratch_best.keras",
         labels_rel_path="models/labels.json",
         preprocess="none",
