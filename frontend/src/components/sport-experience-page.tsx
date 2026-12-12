@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import type { ModelViewerElement } from '@google/model-viewer'
 import { ArrowLeft, BookOpen, Box, Edit3, Gamepad2, LoaderCircle, Pause, Play, RotateCcw, TriangleAlert } from 'lucide-react'
-import { AR_VIEWER_ATTRIBUTES, createViewerLoader, getArAvailability, modelLoadProgress, modelSource } from '../lib/ar'
+import { AR_VIEWER_ATTRIBUTES, getArAvailability, modelLoadProgress, modelSource } from '../lib/ar'
 import { loadViewer } from '../lib/model-viewer'
 import { BASKETBALL_LABEL, SOCCER_LABEL, hasInteractiveGame } from '../lib/interactive-ar/games'
 import { sportNameVi } from '../lib/sport-names'
@@ -15,8 +15,6 @@ import { Progress } from './ui/progress'
 const BasketballGame = lazy(() => import('./ar/basketball-game').then((m) => ({ default: m.BasketballGame })))
 const SoccerGame = lazy(() => import('./ar/soccer-game').then((m) => ({ default: m.SoccerGame })))
 const SportGame = lazy(() => import('./ar/sport-game').then((m) => ({ default: m.SportGame })))
-
-const ensureViewerLoaded = createViewerLoader(loadViewer)
 
 export function SportExperiencePage({
   sport,
@@ -55,13 +53,15 @@ export function SportExperiencePage({
   const [loadError, setLoadError] = useState('')
   const [progress, setProgress] = useState(0)
   const [attempt, setAttempt] = useState(0)
-  const [spinning, setSpinning] = useState(true)
+  const [spinning, setSpinning] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [arSupported, setArSupported] = useState(false)
   const [arMessage, setArMessage] = useState('')
   const supportId = useId()
 
   useEffect(() => {
     let cancelled = false
-    ensureViewerLoaded()
+    if (activeSubTab !== 'model' || viewerReady) return
+    loadViewer()
       .then(() => {
         if (!cancelled) {
           setViewerReady(true)
@@ -77,13 +77,26 @@ export function SportExperiencePage({
     return () => {
       cancelled = true
     }
-  }, [attempt, currentLabel])
+  }, [activeSubTab, viewerReady, attempt])
 
+  const viewerActive = activeSubTab === 'model' && viewerReady && loadPhase !== 'error'
   useEffect(() => {
-    if (activeSubTab !== 'model' || !viewerReady) return
+    if (!viewerActive) return
     const viewer = viewerRef.current
     if (!viewer) return
-    const onLoad = () => setLoadPhase('ready')
+    const updateSupport = () => setArSupported(window.isSecureContext && viewer.canActivateAR)
+    const onLoad = () => {
+      setLoadPhase('ready')
+      updateSupport()
+    }
+    // WebXR capability detection can complete after the model load event.
+    const capabilityTimer = window.setInterval(updateSupport, 500)
+    const onStatus = (event: Event) => {
+      if ((event as CustomEvent).detail?.status === 'failed') {
+        setArMessage('Không thể mở AR trên thiết bị này. Bạn vẫn có thể xem mô hình 3D.')
+      }
+    }
+    viewer.addEventListener('ar-status', onStatus)
     const onProgress = (e: Event) => {
       setProgress(modelLoadProgress((e as CustomEvent<{ totalProgress?: unknown }>).detail?.totalProgress))
     }
@@ -94,13 +107,31 @@ export function SportExperiencePage({
     viewer.addEventListener('load', onLoad)
     viewer.addEventListener('progress', onProgress)
     viewer.addEventListener('error', onError)
-    if (viewer.loaded) setLoadPhase('ready')
+    if (viewer.loaded) onLoad()
     return () => {
+      window.clearInterval(capabilityTimer)
+      viewer.removeEventListener('ar-status', onStatus)
       viewer.removeEventListener('load', onLoad)
       viewer.removeEventListener('progress', onProgress)
       viewer.removeEventListener('error', onError)
     }
-  }, [activeSubTab, viewerReady, attempt, currentLabel])
+  }, [viewerActive, attempt, currentLabel])
+
+  useEffect(() => {
+    if (activeSubTab !== 'model' || loadPhase === 'error' || loadPhase === 'ready') return
+    const timer = window.setTimeout(() => {
+      setLoadPhase('error')
+      setLoadError('Tải mô hình quá lâu. Kiểm tra kết nối rồi thử lại.')
+    }, 60_000)
+    return () => window.clearTimeout(timer)
+  }, [activeSubTab, loadPhase, currentLabel, attempt])
+
+  function resetViewer() {
+    setLoadPhase(viewerReady ? 'model' : 'library')
+    setProgress(0)
+    setArMessage('')
+    setArSupported(false)
+  }
 
   function switchRandomSport() {
     const all = Object.keys(sports3d).filter((k) => k !== currentLabel && hasInteractiveGame(k))
@@ -140,7 +171,7 @@ export function SportExperiencePage({
               Trải nghiệm trò chơi 3D tương tác, mô hình 3D/AR và luật thi đấu.
             </p>
           </div>
-          {confidence !== undefined && currentLabel === sport && (
+          {confidence !== undefined && currentLabel === (predictedLabel ?? sport) && (
             <span className="rounded-full bg-primary-soft px-3.5 py-1 text-sm font-bold text-primary tabular-nums">
               {(confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%
             </span>
@@ -168,7 +199,10 @@ export function SportExperiencePage({
             type="button"
             role="tab"
             aria-selected={activeSubTab === 'model'}
-            onClick={() => setActiveSubTab('model')}
+            onClick={() => {
+              if (activeSubTab !== 'model') resetViewer()
+              setActiveSubTab('model')
+            }}
             className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
               activeSubTab === 'model'
                 ? 'bg-card text-foreground shadow-sm'
@@ -242,7 +276,7 @@ export function SportExperiencePage({
                     type="button"
                     onClick={() => setSpinning((v) => !v)}
                     aria-label={spinning ? 'Tạm dừng xoay' : 'Xoay tự động'}
-                    className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15"
+                    className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15"
                   >
                     {spinning ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
                   </button>
@@ -256,7 +290,7 @@ export function SportExperiencePage({
                       viewer.resetTurntableRotation?.()
                     }}
                     aria-label="Đặt lại góc nhìn"
-                    className="inline-flex size-10 items-center justify-center rounded-full hover:bg-white/15"
+                    className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15"
                   >
                     <RotateCcw size={16} aria-hidden="true" />
                   </button>
@@ -272,7 +306,7 @@ export function SportExperiencePage({
                 <div role="alert" className="flex min-h-48 flex-col items-center justify-center gap-3 p-5 text-center">
                   <TriangleAlert className="text-destructive" size={28} aria-hidden="true" />
                   <p className="text-sm">{loadError}</p>
-                  <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                  <Button variant="outline" onClick={() => { resetViewer(); setAttempt((n) => n + 1) }}>
                     <RotateCcw size={16} aria-hidden="true" />
                     Thử lại
                   </Button>
@@ -284,7 +318,8 @@ export function SportExperiencePage({
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                disabled={loadPhase !== 'ready' || !window.isSecureContext}
+                className="min-h-11"
+                disabled={loadPhase !== 'ready' || !arSupported}
                 aria-describedby={supportId}
                 onClick={() => {
                   const viewer = viewerRef.current
@@ -301,7 +336,9 @@ export function SportExperiencePage({
                 Xem trong không gian AR
               </Button>
               <span id={supportId} className="text-xs text-muted-foreground">
-                {arMessage || 'Kéo để xoay mô hình 3D, cuộn hoặc véo để phóng to.'}
+                {arMessage || (loadPhase === 'ready' && !arSupported
+                  ? 'Bạn có thể xoay và phóng to mô hình 3D. Để đặt trong AR, hãy dùng điện thoại hỗ trợ AR qua HTTPS.'
+                  : 'Kéo để xoay mô hình 3D, cuộn hoặc véo để phóng to.')}
               </span>
             </div>
           </div>
@@ -329,11 +366,17 @@ export function SportExperiencePage({
         top3={top3}
         classes={classes}
         subtitle="Chọn môn thể thao khác để trải nghiệm 3D hoặc cập nhật nhãn ảnh."
+        onPreviewSport={(nextLabel) => {
+          resetViewer()
+          setOverrideLabel(nextLabel)
+          setActiveSubTab('model')
+        }}
         onMarkNotSport={onMarkNotSport ? () => {
           onMarkNotSport()
           onBack()
         } : undefined}
         onSelect={(nextLabel) => {
+          if (nextLabel !== currentLabel) resetViewer()
           setOverrideLabel(nextLabel === sport ? null : nextLabel)
           onChangeSport?.(nextLabel)
         }}

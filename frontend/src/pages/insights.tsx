@@ -454,9 +454,11 @@ function InsightsContent({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [zoomImg])
 
-  useEffect(() => {
+  const [previousDevMode, setPreviousDevMode] = useState(isDevMode)
+  if (previousDevMode !== isDevMode) {
+    setPreviousDevMode(isDevMode)
     if (isDevMode) setShowDeepDive(true)
-  }, [isDevMode])
+  }
 
   const cmModelNames = Object.keys(data.model_splits ?? {})
   const availableCmModels = cmModelNames.length > 0 ? cmModelNames : [data.selected_model]
@@ -898,15 +900,14 @@ export function InsightsPage({ isDevMode = false, reconnectKey = 0 }: { isDevMod
   })
   const [attempt, setAttempt] = useState(0)
   const preloadedRef = useRef<HTMLImageElement[]>([])
-  const hasErrorRef = useRef(false)
-  hasErrorRef.current = Boolean(state.error)
-
-  useEffect(() => {
-    if (reconnectKey > 0 && hasErrorRef.current) {
+  const [lastReconnect, setLastReconnect] = useState(reconnectKey)
+  if (lastReconnect !== reconnectKey) {
+    setLastReconnect(reconnectKey)
+    if (state.error) {
       setState({ data: null, extended: null, error: '' })
-      setAttempt((n) => n + 1)
+      setAttempt(attempt + 1)
     }
-  }, [reconnectKey])
+  }
 
   useEffect(() => {
     const controller = new AbortController()

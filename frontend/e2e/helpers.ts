@@ -204,7 +204,7 @@ export async function setupMockApi(
     })
   })
 
-  await page.route('**/api/scan', (route) => {
+  await page.route('**/api/scan**', (route) => {
     const others = ['golf', 'tennis', 'american football', 'basketball'].filter((l) => l !== currentLabel)
     const payload = currentOverride
       ? {
@@ -250,33 +250,19 @@ export async function setupMockApi(
 export const AR_TRIGGER_SELECTOR =
   'button:has-text("🎮 Mini-game 2D & AR"), button:has-text("🏀 Ném bóng rổ 3D AR"), button:has-text("⚽ Sút phạt đền 3D AR"), button:has-text("Xem AR")'
 
-export async function openArDialog(page: Page, label: string): Promise<void> {
-  // Switch to gallery mode so CameraScanner stops holding camera
-  const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
-  if (await galleryBtn.isVisible()) {
-    await galleryBtn.click()
-  }
-
-  const fileInput = page.locator('#scan-image')
-  await fileInput.setInputFiles({
+export async function openGamePage(page: Page, label: string): Promise<void> {
+  await page.getByRole('button', { name: 'Ảnh thư viện', exact: true }).click()
+  await page.locator('#scan-image').setInputFiles({
     name: `${label}.jpg`,
     mimeType: 'image/jpeg',
     buffer: DUMMY_JPEG,
   })
-
-  const openBtn = page.locator(AR_TRIGGER_SELECTOR).first()
-  await openBtn.waitFor({ state: 'visible', timeout: 5000 })
-  await openBtn.click()
-
-  const dialog = page.locator('dialog[open]')
-  await dialog.waitFor({ state: 'visible', timeout: 5000 })
-
-  // Wait for either Three.js canvas or Canvas 2D
-  await page.locator('dialog[open] canvas').first().waitFor({ state: 'attached', timeout: 5000 })
+  await page.getByRole('button', { name: 'Xem luật / Trải nghiệm 3D' }).click()
+  await page.locator('main canvas').first().waitFor({ state: 'visible', timeout: 10000 })
 }
 
 export async function startGame(page: Page): Promise<void> {
-  const startBtn = page.locator('dialog[open] button:has-text("Bắt đầu")')
+  const startBtn = page.locator('main button:has-text("Bắt đầu")')
   if (await startBtn.isVisible()) {
     await startBtn.click()
   }
@@ -291,7 +277,7 @@ export async function getGameSnapshot(page: Page): Promise<ArGameSnapshot | null
 
 export async function swipeShoot(page: Page, targetX: number): Promise<void> {
   await page.evaluate(async ({ tx }) => {
-    const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+    const canvas = document.querySelector('main canvas') as HTMLCanvasElement
     if (!canvas) return
 
     const rect = canvas.getBoundingClientRect()
@@ -378,7 +364,7 @@ export async function playSteerToWin(page: Page): Promise<void> {
     if (!snap || snap.phase === 'over') break
     if (snap.nextHazard) {
       await page.evaluate((tx) => {
-        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        const canvas = document.querySelector('main canvas') as HTMLCanvasElement
         if (!canvas) return
         const rect = canvas.getBoundingClientRect()
         canvas.dispatchEvent(new PointerEvent('pointerdown', {
@@ -401,7 +387,7 @@ export async function playRallyMatch(page: Page): Promise<void> {
     if (!snap || snap.phase === 'over') break
     if (!snap.returning && snap.rallyTarget && (snap.rallyPhase ?? 0) >= 0.72 && (snap.rallyPhase ?? 0) <= 0.90) {
       await page.evaluate(({ rx, ry }) => {
-        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        const canvas = document.querySelector('main canvas') as HTMLCanvasElement
         if (!canvas) return
         const rect = canvas.getBoundingClientRect()
         canvas.dispatchEvent(new PointerEvent('pointerdown', {
@@ -425,7 +411,7 @@ export async function playReflexToWin(page: Page): Promise<void> {
     if (!snap || snap.phase === 'over') break
     if (snap.activePad && snap.activePad.kind !== 'guard') {
       await page.evaluate(({ px, py }) => {
-        const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+        const canvas = document.querySelector('main canvas') as HTMLCanvasElement
         if (!canvas) return
         const rect = canvas.getBoundingClientRect()
         canvas.dispatchEvent(new PointerEvent('pointerdown', {
@@ -450,7 +436,7 @@ export async function playRhythmSwimToWin(page: Page): Promise<void> {
     const nx = snap.inFlipWindow ? 0.5 : snap.nextHand === 'left' ? 0.25 : 0.75
     const ny = snap.inFlipWindow ? 0.6 : 0.78
     await page.evaluate(({ x, y }) => {
-      const canvas = document.querySelector('dialog[open] canvas') as HTMLCanvasElement
+      const canvas = document.querySelector('main canvas') as HTMLCanvasElement
       if (!canvas) return
       const rect = canvas.getBoundingClientRect()
       canvas.dispatchEvent(new PointerEvent('pointerdown', {
@@ -487,7 +473,7 @@ export async function tapMashSlow(page: Page, durationMs = 11000): Promise<void>
 
 export async function shootBasketball(page: Page, targetSpeed = 1.70): Promise<void> {
   await page.evaluate(async ({ speed }) => {
-    const container = document.querySelector('dialog[open] canvas')?.parentElement
+    const container = document.querySelector('main canvas')?.parentElement
     if (!container) return
 
     const rect = container.getBoundingClientRect()

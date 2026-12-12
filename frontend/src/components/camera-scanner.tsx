@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import type { ModelViewerElement } from '@google/model-viewer'
 import { Camera, ScanLine, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,8 +6,7 @@ import { scanFrames, type ScanResult } from '../lib/api'
 import { CAMERA_CONSTRAINTS, cameraErrorMessage, captureFrames, checkCameraSupport, getCropOverlay, type CameraCaptureMode } from '../lib/camera'
 import { Button } from './ui/button'
 import { Skeleton } from './ui/skeleton'
-import { selectBestFrame } from '../lib/explain'
-import { createCameraArHandoff, getArAvailability, getCameraOverlayAsset, releaseCameraForAr, type CameraArPhase } from '../lib/ar'
+import { createCameraArHandoff, getArAvailability, getCameraOverlayAsset, resolvePredictionForAr, releaseCameraForAr, type CameraArPhase } from '../lib/ar'
 import { sports3d } from '../lib/sports3d'
 import { CameraArOverlay } from './camera-ar-overlay'
 import { SportArDialog } from './sport-ar-button'
@@ -22,14 +21,20 @@ type CameraState =
   | { status: 'capturing'; count: number }
   | { status: 'error'; message: string }
 
-export function CameraScanner({ onResult, result, autoOverlay, onReset, activeModelId = null, ref }: {
-  onResult: (result: ScanResult, image: Blob | null) => void
+export function CameraScanner({ onResult, result: prediction, confirmedLabel, autoOverlay, onDismiss, onReset, activeModelId = null, ref }: {
+  confirmedLabel: string | null
+  onResult: (result: ScanResult, frames: Blob[]) => void
   result: ScanResult | null
   autoOverlay: boolean
+  onDismiss: () => void
   onReset: () => void
   activeModelId?: string | null
   ref?: Ref<CameraScannerHandle>
 }) {
+  const result = useMemo(() => {
+    const resolved = resolvePredictionForAr(prediction, confirmedLabel)
+    return prediction && resolved ? { ...prediction, label: resolved.label, is_uncertain: resolved.is_uncertain } : null
+  }, [prediction, confirmedLabel])
   const guideId = useId()
   const previewRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -38,7 +43,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
   const stopForArRef = useRef<(() => void) | null>(null)
   const arHandoffRef = useRef<ReturnType<typeof createCameraArHandoff> | null>(null)
   const returnFocusRef = useRef<HTMLButtonElement>(null)
-  const nativeArRef = useRef(false)
+  const nativeArRef = useRef<AbortController | null>(null)
   const scanFnRef = useRef<() => Promise<void>>(async () => {})
   const [arPhase, setArPhase] = useState<CameraArPhase>('camera')
   const [dialogTab, setDialogTab] = useState<'model' | 'interactive'>('interactive')
@@ -179,7 +184,8 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
   // viewer: the camera is released first and restarted when the user comes back.
   function resumeAfterNativeAr() {
     if (!nativeArRef.current) return
-    nativeArRef.current = false
+    nativeArRef.current.abort()
+    nativeArRef.current = null
     setState({ status: 'starting' })
     setAttempt((current) => current + 1)
   }
@@ -191,7 +197,9 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
       arHandoffRef.current?.begin()
       return
     }
-    nativeArRef.current = true
+    if (nativeArRef.current) return
+    const controller = new AbortController()
+    nativeArRef.current = controller
     stopForArRef.current?.()
     let started = false
     const onStatus = (event: Event) => {
@@ -203,9 +211,13 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
         resumeAfterNativeAr()
       }
     }
-    viewer.addEventListener('ar-status', onStatus)
+    viewer.addEventListener('ar-status', onStatus, { signal: controller.signal })
+    const onReturn = () => { if (!document.hidden && !started) resumeAfterNativeAr() }
+    window.addEventListener('focus', onReturn, { signal: controller.signal })
+    window.addEventListener('pageshow', onReturn, { signal: controller.signal })
     // Must stay inside the click gesture for Scene Viewer and Quick Look.
     void viewer.activateAR().catch(() => {
+      if (controller.signal.aborted) return
       viewer.removeEventListener('ar-status', onStatus)
       toast.error('Không thể mở AR trên thiết bị này.')
       resumeAfterNativeAr()
@@ -216,7 +228,10 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
     // Scene Viewer and Quick Look leave the page; restart the camera on return.
     const onVisible = () => { if (!document.hidden) resumeAfterNativeAr() }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      nativeArRef.current?.abort()
+    }
   }, [])
 
   useEffect(() => {
@@ -224,6 +239,11 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
     if (arPhase === 'releasing') arHandoffRef.current?.overlayRemoved()
     else if (arPhase === 'restoring') arHandoffRef.current?.dialogRemoved()
   }, [arPhase])
+
+  useEffect(() => {
+    // Discard in-flight frames if the user switches classifiers mid-scan.
+    return () => { requestRef.current?.abort() }
+  }, [activeModelId])
 
   async function scan() {
     if (busyRef.current || state.status !== 'ready' || arPhase !== 'camera' || !videoRef.current) return
@@ -242,7 +262,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
       const result = await scanFrames(frames, controller.signal, activeModelId)
       if (!controller.signal.aborted) {
         setState({ status: 'ready' })
-        onResult(result, selectBestFrame(frames, result))
+        onResult(result, frames)
       }
     } catch (error) {
       if (controller.signal.aborted) return
@@ -251,6 +271,9 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
       toast.error(message)
       setScanError(message)
     } finally {
+      if (controller.signal.aborted) {
+        setState((current) => current.status === 'sending' || current.status === 'capturing' ? { status: 'ready' } : current)
+      }
       busyRef.current = false
     }
   }
@@ -268,7 +291,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
 
   return (
     <div>
-      <div ref={previewRef} className="relative aspect-[4/3] max-h-[44svh] min-h-60 w-full overflow-hidden rounded-3xl bg-black">
+      <div ref={previewRef} className={`relative aspect-[4/3] max-h-[50svh] w-full overflow-hidden rounded-3xl bg-black ${arAsset ? 'min-h-[22rem]' : 'min-h-60'}`}>
         <video
           ref={videoRef} playsInline muted autoPlay aria-label="Camera trực tiếp"
           aria-describedby={state.status !== 'error' ? guideId : undefined}
@@ -287,14 +310,14 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
           />
         )}
         {arAsset && result && <CameraArOverlay key={`${result.label}:${result.confidence}`} label={result.label}
-          confidence={result.confidence} asset={arAsset} cameraReady={state.status === 'ready'}
+          confidence={prediction?.label === result.label ? result.confidence : undefined} asset={arAsset} cameraReady={state.status === 'ready'}
           videoRef={videoRef}
           onNativeAr={openNativeAr}
           onOpenGame={() => {
             setDialogTab('interactive')
             arHandoffRef.current?.begin()
           }}
-          onDismiss={onReset}
+          onDismiss={onDismiss}
           onRescan={() => void scan()} />}
         {state.status === 'error' && !arAsset && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/95 px-6 text-center">
@@ -360,7 +383,7 @@ export function CameraScanner({ onResult, result, autoOverlay, onReset, activeMo
       {scanError && <p role="alert" className="mt-2.5 text-sm text-destructive">{scanError}</p>}
       <p className="mt-2 text-center text-xs text-muted-foreground">Giữ máy yên trong lúc chụp 4 khung hình liên tiếp.</p>
       {arPhase === 'dialog' && result && dialogAvailability?.enabled && <SportArDialog
-        label={result.label} confidence={result.confidence} asset={dialogAvailability.asset}
+        label={result.label} predictedLabel={prediction?.label} confidence={result.confidence} top3={result.top3} asset={dialogAvailability.asset}
         initialTab={dialogTab}
         returnFocusRef={returnFocusRef} onClose={() => arHandoffRef.current?.close()}
         onArReturn={() => arHandoffRef.current?.close()} />}

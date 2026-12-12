@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   BookOpen,
   ChartNoAxesCombined,
@@ -16,6 +16,7 @@ import { Toaster, toast } from 'sonner'
 import { BrandMark } from './components/brand-mark'
 import { SportCanvasBackground } from './components/sport-canvas-background'
 import { SportRuleDrawer } from './components/sport-rule-drawer'
+import { Button } from './components/ui/button'
 import {
   getHealth,
   getModels,
@@ -36,13 +37,33 @@ const LibraryPage = lazy(() => import('./pages/library').then((m) => ({ default:
 const RulesPage = lazy(() => import('./pages/rules').then((m) => ({ default: m.RulesPage })))
 const SportExperiencePage = lazy(() => import('./components/sport-experience-page').then((m) => ({ default: m.SportExperiencePage })))
 
-function PageLoadingFallback({ label = 'Đang tải giao diện…' }: { label?: string }) {
-  return (
-    <div className="flex min-h-48 items-center justify-center gap-2 rounded-3xl border border-border bg-card/85 p-6 text-sm text-muted-foreground">
-      <LoaderCircle size={18} className="motion-safe:animate-spin text-primary" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  )
+class LazyPage extends Component<{ label: string; children: ReactNode }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (this.state.failed) {
+      // A failed import stays rejected in React.lazy until the document reloads.
+      return (
+        <div role="alert" className="space-y-4 rounded-3xl border border-border bg-card p-6 text-center">
+          <p>Không tải được nội dung. Hãy kiểm tra kết nối rồi tải lại trang.</p>
+          <Button onClick={() => window.location.reload()}>
+            <RotateCcw size={16} aria-hidden="true" /> Tải lại trang
+          </Button>
+        </div>
+      )
+    }
+    const fallback = (
+      <div role="status" className="flex min-h-48 items-center justify-center gap-2 rounded-3xl border border-border bg-card/85 p-6 text-sm text-muted-foreground">
+        <LoaderCircle size={18} className="motion-safe:animate-spin text-primary" aria-hidden="true" />
+        <span>{this.props.label}</span>
+      </div>
+    )
+    return <Suspense fallback={fallback}>{this.props.children}</Suspense>
+  }
 }
 
 const tabs = [
@@ -341,7 +362,7 @@ function App() {
             <p className="flex items-center gap-2 font-medium text-warning">
               <TriangleAlert size={16} className="shrink-0" aria-hidden="true" />
               {health.status === 'offline'
-                ? 'Chưa kết nối được máy chủ nhận diện AI. Bạn vẫn có thể xem Luật môn và mô hình 3D.'
+                ? 'Chưa kết nối được máy chủ nhận diện AI. Bạn vẫn có thể xem luật các môn trong mục Khám phá.'
                 : health.detail?.reason === 'model_load_failed'
                   ? 'Hệ thống đang sẵn sàng nhưng không nạp được mô hình AI — hãy cập nhật môi trường backend (pip install -r requirements.txt, cần keras ≥ 3.13.2) và kiểm tra log máy chủ.'
                   : health.detail?.reason === 'model_missing'
@@ -365,7 +386,7 @@ function App() {
         )}
 
         {gameExperience && (
-          <Suspense fallback={<PageLoadingFallback label="Đang tải trải nghiệm 3D…" />}>
+          <LazyPage label="Đang tải trải nghiệm 3D…">
             <SportExperiencePage
               sport={gameExperience.sport}
               confidence={gameExperience.confidence}
@@ -377,7 +398,7 @@ function App() {
               onMarkNotSport={gameExperience.onMarkNotSport}
               onOpenFullRule={openRuleDetail}
             />
-          </Suspense>
+          </LazyPage>
         )}
 
         {activeTab === 'scan' && (
@@ -429,11 +450,12 @@ function App() {
                 Kho ảnh
               </button>
             </div>
-            <Suspense fallback={<PageLoadingFallback label="Đang tải Hàng loạt & Kho ảnh…" />}>
+            <LazyPage key={bulkView} label="Đang tải Hàng loạt & Kho ảnh…">
               {bulkView === 'bulk' ? (
                 <BulkPage
                   active={true}
                   incomingFiles={pendingBulkFiles}
+                  onIncomingConsumed={() => setPendingBulkFiles(null)}
                   onOpenRuleDrawer={setRuleDrawerSport}
                 />
               ) : (
@@ -443,24 +465,24 @@ function App() {
                   onOpenRuleDrawer={setRuleDrawerSport}
                 />
               )}
-            </Suspense>
+            </LazyPage>
           </div>
         )}
 
         {!gameExperience && activeTab === 'insights' && (
-          <Suspense fallback={<PageLoadingFallback label="Đang tải Thống kê thực nghiệm…" />}>
+          <LazyPage label="Đang tải Thống kê thực nghiệm…">
             <InsightsPage isDevMode={isDevMode} reconnectKey={reconnectKey} />
-          </Suspense>
+          </LazyPage>
         )}
 
         {!gameExperience && activeTab === 'explore' && (
-          <Suspense fallback={<PageLoadingFallback label="Đang tải cẩm nang Khám phá…" />}>
+          <LazyPage label="Đang tải cẩm nang Khám phá…">
             <RulesPage
               active={true}
               navigationTarget={rulesTarget}
               onUrlStateChange={handleRulesUrlSync}
             />
-          </Suspense>
+          </LazyPage>
         )}
       </main>
 

@@ -222,12 +222,12 @@ export function PredictionCard({
             {needsConfirmation && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {!camera && onCropImage && (
-                  <Button type="button" variant="outline" onClick={onCropImage} className="min-h-10 bg-card text-xs">
+                  <Button type="button" variant="outline" onClick={onCropImage} className="min-h-11 bg-card text-xs">
                     <Crop size={14} aria-hidden="true" /> Cắt gọn ảnh
                   </Button>
                 )}
                 {onRetryCapture && (
-                  <Button type="button" variant="outline" onClick={onRetryCapture} className="min-h-10 bg-card text-xs">
+                  <Button type="button" variant="outline" onClick={onRetryCapture} className="min-h-11 bg-card text-xs">
                     {camera ? <><Camera size={14} aria-hidden="true" /> Chụp lại</> : <><ImageUp size={14} aria-hidden="true" /> Chọn ảnh khác</>}
                   </Button>
                 )}
@@ -254,7 +254,7 @@ export function PredictionCard({
             <button
               type="button"
               onClick={onResetSport}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
             >
               <RotateCcw size={13} aria-hidden="true" />
               Khôi phục AI
@@ -273,7 +273,7 @@ export function PredictionCard({
                 <button
                   type="button"
                   onClick={onResetSport}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
                 >
                   <RotateCcw size={13} aria-hidden="true" />
                   Khôi phục dự đoán AI

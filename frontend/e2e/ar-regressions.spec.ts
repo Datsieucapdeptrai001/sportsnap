@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import {
   ALL_LABELS,
   AR_TRIGGER_SELECTOR,
@@ -9,13 +9,45 @@ import {
   setupCameraTracking,
   setupMockApi,
 } from './helpers'
-import { interactiveTabLabel } from '../src/lib/interactive-ar/games'
 import { sportNameVi } from '../src/lib/sport-names'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const manifest = JSON.parse(
   readFileSync(path.resolve(__dirname, '../public/models/manifest.json'), 'utf8'),
 ) as { models: Record<string, { file: string }> }
+
+async function startGallery(page: Page) {
+  await page.goto('/?e2e=1')
+  await page.getByRole('button', { name: 'Ảnh thư viện', exact: true }).click()
+}
+
+async function uploadPrediction(page: Page, label: string) {
+  await page.locator('#scan-image').setInputFiles({
+    name: `${label}.jpg`, mimeType: 'image/jpeg', buffer: DUMMY_JPEG,
+  })
+  await expect(page.locator('section[aria-label="Kết quả nhận diện"] h2')).toHaveText(sportNameVi(label))
+}
+
+function experienceButton(page: Page) {
+  return page.getByRole('button', { name: 'Xem luật / Trải nghiệm 3D', exact: true })
+}
+
+async function expectLoadedModel(page: Page, label: string) {
+  const viewer = page.locator('model-viewer:visible')
+  await expect(viewer).toHaveJSProperty('loaded', true, { timeout: 15000 })
+  const src = await viewer.evaluate((el) => new URL((el as HTMLElement & { src: string }).src, location.href).pathname)
+  expect(src).toBe(`/models/${manifest.models[label].file}`)
+  await expect(viewer).toHaveAttribute('ar-modes', 'webxr scene-viewer quick-look')
+  await expect(viewer).toHaveAttribute('ar-placement', 'floor')
+  await expect(viewer).toHaveAttribute('ar-scale', 'auto')
+}
+
+async function expectTouchTarget(control: Locator) {
+  await expect(control).toBeVisible()
+  const box = await control.boundingBox()
+  expect(box?.width).toBeGreaterThanOrEqual(44)
+  expect(box?.height).toBeGreaterThanOrEqual(44)
+}
 
 test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', () => {
   test.beforeEach(async ({ page }) => {
@@ -37,87 +69,49 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
   })
 
   test('all 20 sports render full play-tab text, >=44px AR controls, and exact manifest GLBs at 360px', async ({ page }) => {
-    test.setTimeout(120000)
+    test.setTimeout(180000)
     await page.setViewportSize({ width: 360, height: 800 })
     const { setLabel } = await setupMockApi(page, ALL_LABELS[0])
-    await page.goto('/?e2e=1')
-
-    const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
-    if (await galleryBtn.isVisible()) await galleryBtn.click()
-
-    const dialog = page.locator('dialog[open]')
-    const fileInput = page.locator('#scan-image')
-
-    for (const label of ALL_LABELS) {
+    await startGallery(page)
+    const back = page.getByRole('button', { name: 'Quay lại kết quả' })
+    const play = page.getByRole('tab', { name: 'Trò chơi 3D tương tác' })
+    async function openSport(label: string) {
       setLabel(label)
-      await fileInput.setInputFiles({
-        name: `${label}.jpg`,
-        mimeType: 'image/jpeg',
-        buffer: DUMMY_JPEG,
-      })
-
-      const expectedName = sportNameVi(label)
-      await expect(page.locator('section[aria-label="Kết quả nhận diện"] h2')).toHaveText(expectedName, { timeout: 8000 })
-
-      const trigger = page.locator(AR_TRIGGER_SELECTOR).first()
-      await expect(trigger).toBeEnabled()
-      await trigger.click()
-      await expect(dialog).toBeVisible()
-
-      const expectedTabText = interactiveTabLabel(label)
-      const tabSpan = dialog.locator('button', { hasText: expectedTabText }).locator('span').first()
-      await expect(tabSpan).toHaveText(expectedTabText)
-      const tabOverflow = await tabSpan.evaluate((el) => ({
-        scrollW: el.scrollWidth,
-        clientW: el.clientWidth,
-        textOverflow: getComputedStyle(el).textOverflow,
-      }))
-      expect(tabOverflow.textOverflow, `${label} play tab has ellipsis`).not.toBe('ellipsis')
-      expect(tabOverflow.scrollW, `${label} play tab clipped at 360px`).toBeLessThanOrEqual(tabOverflow.clientW + 1)
-
-      await dialog.getByRole('button', { name: 'Mô hình 3D & AR', exact: true }).click()
-      await page.waitForFunction(
-        () => (document.querySelector('dialog[open] model-viewer') as { loaded?: boolean } | null)?.loaded === true,
-        null,
-        { timeout: 15000 },
+      await uploadPrediction(page, label)
+      await experienceButton(page).click()
+      await expect(page.getByRole('heading', { level: 1, name: sportNameVi(label), exact: true })).toBeVisible()
+      await expect(play).toBeVisible()
+      const fit = await play.evaluate(el =>
+        getComputedStyle(el).textOverflow !== 'ellipsis' && el.scrollWidth <= el.clientWidth + 1,
       )
-
-      const viewerSrc = await dialog.locator('model-viewer').evaluate((el) => new URL((el as { src: string }).src, location.href).pathname)
-      expect(viewerSrc).toBe(`/models/${manifest.models[label].file}`)
-
-      for (const control of [
-        dialog.getByRole('button', { name: 'Đóng trình xem AR' }),
-        dialog.getByRole('button', { name: /Tạm dừng xoay|Xoay tự động/ }),
-        dialog.getByRole('button', { name: 'Đặt lại góc nhìn' }),
-        dialog.getByRole('button', { name: 'Đổi môn' }).first(),
-      ]) {
-        const box = await control.boundingBox()
-        expect(box, `Missing AR control for ${label}`).not.toBeNull()
-        expect(box!.width, `${label} control width < 44px`).toBeGreaterThanOrEqual(44)
-        expect(box!.height, `${label} control height < 44px`).toBeGreaterThanOrEqual(44)
-      }
-
-      const overflow360 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
-      expect(overflow360, `Horizontal overflow at 360px on ${label}`).toBe(true)
-
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
+      expect(fit, `${label} play tab clipped at ${page.viewportSize()?.width}px`).toBe(true)
     }
 
-    // Re-check longest labels at 390x844
+    for (const label of ALL_LABELS) {
+      await test.step(label, async () => {
+        await openSport(label)
+        await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+        await expectLoadedModel(page, label)
+        for (const control of [
+          back,
+          page.getByRole('button', { name: /Tạm dừng xoay|Xoay tự động/ }),
+          page.getByRole('button', { name: 'Đặt lại góc nhìn' }),
+          page.getByRole('button', { name: 'Đổi môn', exact: true }),
+          page.getByRole('button', { name: 'Xem trong không gian AR' }),
+        ]) await expectTouchTarget(control)
+
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+        await back.click()
+        await expect(experienceButton(page)).toBeVisible()
+        await expect(page.locator('model-viewer')).toHaveCount(0)
+      })
+    }
+
     await page.setViewportSize({ width: 390, height: 844 })
     for (const label of ['american football', 'canoe slamon', 'formula 1 racing', 'roller derby']) {
-      setLabel(label)
-      await fileInput.setInputFiles({ name: `${label}.jpg`, mimeType: 'image/jpeg', buffer: DUMMY_JPEG })
-      await expect(page.locator('section[aria-label="Kết quả nhận diện"] h2')).toHaveText(sportNameVi(label))
-      await page.locator(AR_TRIGGER_SELECTOR).first().click()
-      await expect(dialog).toBeVisible()
-      const expectedTabText = interactiveTabLabel(label)
-      const tabSpan = dialog.locator('button', { hasText: expectedTabText }).locator('span').first()
-      const tabFit = await tabSpan.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
-      expect(tabFit, `${label} clipped at 390px`).toBe(true)
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
+      await openSport(label)
+      await back.click()
+      await expect(experienceButton(page)).toBeVisible()
     }
   })
 
@@ -133,17 +127,14 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
         { label: 'archery', confidence: 0.08 },
       ],
     })
-    await page.goto('/?e2e=1')
-
-    const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
-    if (await galleryBtn.isVisible()) await galleryBtn.click()
-
-    const fileInput = page.locator('#scan-image')
-    await fileInput.setInputFiles({ name: 'uncertain.jpg', mimeType: 'image/jpeg', buffer: DUMMY_JPEG })
-
-    await expect(page.getByText('Xác nhận môn trước khi mở 3D & AR')).toBeVisible({ timeout: 8000 })
-    await expect(page.locator('section[aria-labelledby="viewer-title"] model-viewer')).toHaveCount(0)
-    await expect(page.locator('section[aria-label="Kết quả nhận diện"] ' + AR_TRIGGER_SELECTOR).first()).toBeDisabled()
+    await startGallery(page)
+    await uploadPrediction(page, 'field hockey')
+    const card = page.locator('section[aria-label="Kết quả nhận diện"]')
+    await expect(card.getByText('AI chưa chắc, bạn giúp chọn môn đúng nhé')).toBeVisible()
+    await expect(page.locator('model-viewer')).toHaveCount(0)
+    await expect(experienceButton(page)).toBeDisabled()
+    await card.getByRole('button', { name: /Khúc côn cầu trên cỏ/ }).click()
+    await expect(experienceButton(page)).toBeEnabled()
 
     // Replicate real 68% confident misprediction case (field hockey predicted as tennis)
     setOverride({
@@ -157,81 +148,39 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
         { label: 'field hockey', confidence: 0.0421 },
       ],
     })
-    await fileInput.setInputFiles({ name: 'field_hockey_68_tennis.jpg', mimeType: 'image/jpeg', buffer: DUMMY_JPEG })
+    await uploadPrediction(page, 'tennis')
+    await experienceButton(page).click()
+    await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+    await expectLoadedModel(page, 'tennis')
 
-    const card = page.locator('section[aria-label="Kết quả nhận diện"]')
-    await expect(card.locator('h2')).toHaveText('Quần vợt')
-    await expect(card.getByText('Không phải Quần vợt? Đổi nhanh:')).toBeVisible()
-    await expect(card.getByRole('button', { name: /Khúc côn cầu trên cỏ/ })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Đổi môn', exact: true })).toBeVisible()
-
-    // Open AR dialog and switch via "Đổi môn" right next to "Xem trong AR"
-    await card.locator(AR_TRIGGER_SELECTOR).first().click()
-    const dialog = page.locator('dialog[open]')
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Mô hình 3D & AR', exact: true }).click()
-    await page.waitForFunction(
-      () => (document.querySelector('dialog[open] model-viewer') as { loaded?: boolean } | null)?.loaded === true,
-      null,
-      { timeout: 15000 },
-    )
-
-    const changeInDialogBtn = dialog.getByRole('button', { name: 'Đổi môn', exact: true }).last()
-    const changeBox = await changeInDialogBtn.boundingBox()
-    expect(changeBox!.height).toBeGreaterThanOrEqual(44)
-    await changeInDialogBtn.click()
-
-    const picker = dialog.getByRole('dialog', { name: 'Chọn môn thể thao đúng' })
-    await expect(picker).toBeVisible()
+    await page.getByRole('button', { name: 'Đổi môn', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Chọn môn thể thao đúng' })
     await picker.getByRole('button', { name: /Khúc côn cầu trên cỏ/ }).click()
     await expect(picker).toHaveCount(0)
-
-    await expect(dialog.locator('h2').first()).toHaveText('Khúc côn cầu trên cỏ')
-    await page.waitForFunction(
-      () => (document.querySelector('dialog[open] model-viewer') as { loaded?: boolean; src?: string } | null)?.loaded === true
-        && (document.querySelector('dialog[open] model-viewer') as { src?: string } | null)?.src?.includes('/models/field_hockey.glb'),
-      null,
-      { timeout: 15000 },
-    )
-
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Khúc côn cầu trên cỏ' })).toBeVisible()
+    await expectLoadedModel(page, 'field hockey')
+    await page.getByRole('button', { name: 'Quay lại kết quả' }).click()
     await expect(card.locator('h2')).toHaveText('Khúc côn cầu trên cỏ')
   })
 
-  test('retries failed 3D GLB load cleanly inside SportArDialog', async ({ page }) => {
+  test('retries a failed GLB request and restores the viewer controls', async ({ page }) => {
     await setupMockApi(page, 'tennis')
-    let abortedInitial = false
-    await page.route('**/models/tennis.glb*', async (route) => {
-      const url = new URL(route.request().url())
-      if (!abortedInitial && !url.searchParams.has('ar-retry')) {
-        abortedInitial = true
-        await route.abort('failed')
-        return
-      }
-      await route.continue()
+    let attempts = 0
+    await page.route('**/models/tennis.glb*', (route) => {
+      attempts++
+      return attempts === 1 ? route.abort('failed') : route.continue()
     })
-
-    await page.goto('/?e2e=1')
-    const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
-    if (await galleryBtn.isVisible()) await galleryBtn.click()
-
-    await page.locator('#scan-image').setInputFiles({ name: 'tennis.jpg', mimeType: 'image/jpeg', buffer: DUMMY_JPEG })
-    await page.locator(AR_TRIGGER_SELECTOR).first().click()
-
-    const dialog = page.locator('dialog[open]')
-    await dialog.getByRole('button', { name: 'Mô hình 3D & AR', exact: true }).click()
-    await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 10000 })
-    const retryBtn = dialog.getByRole('button', { name: 'Thử lại', exact: true })
-    await expect(retryBtn).toBeVisible()
-    await retryBtn.click()
-
-    await page.waitForFunction(
-      () => (document.querySelector('dialog[open] model-viewer') as { loaded?: boolean } | null)?.loaded === true,
-      null,
-      { timeout: 15000 },
-    )
-    expect(abortedInitial).toBe(true)
+    await startGallery(page)
+    await uploadPrediction(page, 'tennis')
+    await experienceButton(page).click()
+    await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+    const error = page.getByRole('alert').filter({ hasText: 'Không tải được tệp mô hình 3D' })
+    await expect(error).toBeVisible({ timeout: 10000 })
+    await error.getByRole('button', { name: 'Thử lại' }).click()
+    await expectLoadedModel(page, 'tennis')
+    await expect(error).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Đặt lại góc nhìn' })).toBeEnabled()
+    expect(attempts).toBe(2)
   })
 
   test('Bulk lightbox keeps current photo while nested AR opens and restores navigation on Escape', async ({ page }) => {
@@ -321,9 +270,13 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
     const lightbox = page.locator('dialog[open]').filter({ has: page.getByRole('button', { name: 'Đóng ảnh', exact: true }) })
     await expect(lightbox.getByRole('heading', { name: 'QA Bắn cung.jpg', exact: true })).toBeVisible()
 
-    await lightbox.locator(AR_TRIGGER_SELECTOR).first().click()
+    const trigger = lightbox.locator(AR_TRIGGER_SELECTOR)
+    await trigger.click()
     const nestedAr = page.locator('dialog[open]').filter({ has: page.getByRole('button', { name: 'Đóng trình xem AR', exact: true }) })
     await expect(nestedAr.getByRole('heading', { name: 'Bắn cung', level: 2 })).toBeVisible()
+
+    await nestedAr.getByRole('button', { name: 'Mô hình 3D & AR', exact: true }).click()
+    await expectLoadedModel(page, 'archery')
 
     // ArrowRight inside nested AR must NOT advance Bulk lightbox behind it
     await page.keyboard.press('ArrowRight')
@@ -331,6 +284,7 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
 
     await page.keyboard.press('Escape')
     await expect(nestedAr).toHaveCount(0)
+    await expect(trigger).toBeFocused()
     await expect(lightbox.getByRole('heading', { name: 'QA Bắn cung.jpg', exact: true })).toBeVisible()
 
     // ArrowRight after closing AR advances Bulk lightbox cleanly
@@ -339,9 +293,6 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
   })
 
   test('Phase 1 guardrail blocks accidental high-confidence override, separates preview vs label edit, and undoes cleanly', async ({ page }) => {
-    let correctionPosts = 0
-    let correctionUndos = 0
-
     await setupMockApi(page, 'soccer', {
       label: 'soccer',
       confidence: 0.985,
@@ -353,83 +304,45 @@ test.describe('AR UX, 20-Sport Labels, Recovery & Bulk Lightbox Regressions', ()
         { label: 'field hockey', confidence: 0.004 },
       ],
     })
-    await page.route('**/api/corrections', (route) => {
-      correctionPosts += 1
-      void route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          id: 42,
-          batch_id: null,
-          image_sha1: 'e2e-sha1',
-          previous_label: 'soccer',
-          predicted_label: 'soccer',
-          corrected_label: 'basketball',
-          confidence: 0.985,
-          model_id: 'default',
-          created_at: new Date().toISOString(),
-          undone_at: null,
-        }),
-      })
+    const changes: string[] = []
+    page.on('request', request => {
+      if (request.url().includes('/api/corrections')) changes.push(request.url())
     })
-    await page.route('**/api/corrections/undo', (route) => {
-      correctionUndos += 1
-      void route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'undone' }) })
-    })
-
-    await page.goto('/?e2e=1')
-    const galleryBtn = page.locator('div[role="group"][aria-label="Chế độ nhận diện"] button:has-text("Thư viện")')
-    if (await galleryBtn.isVisible()) await galleryBtn.click()
-
-    await page.locator('#scan-image').setInputFiles({ name: 'soccer_985.jpg', mimeType: 'image/jpeg', buffer: DUMMY_JPEG })
-
+    await startGallery(page)
+    await uploadPrediction(page, 'soccer')
     const card = page.locator('section[aria-label="Kết quả nhận diện"]')
-    await expect(card.locator('h2')).toHaveText('Bóng đá')
-
-    // 1. User accidentally clicks Basketball (outside Top-3 on a 98.5% Soccer prediction)
-    await card.getByRole('button', { name: 'Đổi môn', exact: true }).click()
     const picker = page.getByRole('dialog', { name: 'Chọn môn thể thao đúng' })
-    await expect(picker).toBeVisible()
-    await picker.getByRole('button', { name: /Bóng rổ/ }).click()
+    async function proposeBasketball() {
+      await card.getByRole('button', { name: 'Đổi môn', exact: true }).click()
+      await picker.getByRole('button', { name: /Bóng rổ/ }).click()
+      await expect(picker.getByText('Xác nhận đổi từ Bóng đá sang Bóng rổ?')).toBeVisible()
+      await expect(picker.getByText(/nằm ngoài Top 3/)).toBeVisible()
+    }
 
-    // Inline confirmation guardrail appears
-    await expect(picker.getByText('Xác nhận đổi từ Bóng đá sang Bóng rổ?')).toBeVisible()
-    await expect(picker.getByText(/nằm ngoài Top 3/)).toBeVisible()
-
-    // 2. Preview-only opens Basketball 3D/AR preview WITHOUT mutating image label or calling POST /api/corrections
+    await proposeBasketball()
     await picker.getByRole('button', { name: /Chỉ xem thử 3D & AR môn Bóng rổ/ }).click()
-    await expect(picker).toHaveCount(0)
-    await expect(page.getByText(/nhãn ảnh vẫn giữ nguyên:/)).toBeVisible()
-    expect(correctionPosts).toBe(0)
-
-    await page.getByRole('button', { name: 'Về kết quả quét →' }).click()
+    await page.getByRole('tab', { name: 'Mô hình 3D & AR' }).click()
+    await expectLoadedModel(page, 'basketball')
+    await expect(page.getByText('98,5%', { exact: true }).filter({ visible: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Quay lại kết quả' }).click()
     await expect(card.locator('h2')).toHaveText('Bóng đá')
 
-    // 3. Explicit override updates label honestly and never claims 98.5% is for Basketball
-    await card.getByRole('button', { name: 'Đổi môn', exact: true }).click()
-    await picker.getByRole('button', { name: /Bóng rổ/ }).click()
+    await proposeBasketball()
     await picker.getByRole('button', { name: /Vẫn sửa nhãn ảnh thành Bóng rổ/ }).click()
     await expect(picker).toHaveCount(0)
-
-    expect(correctionPosts).toBe(1)
     await expect(card.locator('h2')).toHaveText('Bóng rổ')
-    await expect(card.getByText('Đã gán thủ công')).toBeVisible()
-    await expect(card.getByText('Độ tin cậy AI cho dự đoán gốc (Bóng đá)')).toBeVisible()
-    await expect(card.getByText(/ngoài Top 3/)).toBeVisible()
+    await expect(card.getByText('Đã gán nhãn đúng')).toBeVisible()
+    await expect(card.getByText('AI gốc: Bóng đá (98,5%)')).toBeVisible()
+    await expect(card.getByText('ngoài Top 3', { exact: true })).toBeVisible()
 
-    // Persistent Khôi phục AI button (>=44px) calls /api/corrections/undo and restores Soccer
-    const resetAiBtn = card.getByRole('button', { name: 'Khôi phục AI' })
-    await expect(resetAiBtn).toBeVisible()
-    const resetBox = await resetAiBtn.boundingBox()
-    expect(resetBox!.height).toBeGreaterThanOrEqual(44)
-    await resetAiBtn.click()
-    expect(correctionUndos).toBe(1)
+    const reset = card.getByRole('button', { name: 'Khôi phục AI' })
+    await expectTouchTarget(reset)
+    await reset.click()
     await expect(card.locator('h2')).toHaveText('Bóng đá')
-
-    // 4. Out-of-scope option locks 3D & AR cleanly
     await card.getByRole('button', { name: 'Đổi môn', exact: true }).click()
     await picker.getByRole('button', { name: /Ảnh không thuộc 20 môn thể thao/ }).click()
     await expect(card.locator('h2')).toHaveText('Ảnh không thuộc 20 môn thể thao')
-    await expect(card.locator(AR_TRIGGER_SELECTOR).first()).toBeDisabled()
+    await expect(experienceButton(page)).toBeDisabled()
+    expect(changes, 'Scan corrections stay local to this session').toEqual([])
   })
 })

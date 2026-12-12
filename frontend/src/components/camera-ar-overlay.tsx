@@ -35,7 +35,7 @@ export function CameraArOverlay({
   onRescan,
 }: {
   label: string
-  confidence: number
+  confidence?: number
   asset: ArAsset
   cameraReady: boolean
   videoRef?: React.RefObject<HTMLVideoElement | null>
@@ -183,8 +183,8 @@ export function CameraArOverlay({
       ctx.fillText(name, pad + 18, h - pad - badgeH * 0.52)
       ctx.fillStyle = 'rgba(255,255,255,0.85)'
       ctx.font = `500 ${Math.round(badgeH * 0.24)}px system-ui, -apple-system, sans-serif`
-      const pct = (confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
-      ctx.fillText(`SportSnap AR · ${pct}%`, pad + 18, h - pad - badgeH * 0.18)
+      const pct = confidence === undefined ? 'Đã chọn môn' : (confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'
+      ctx.fillText(`SportSnap AR · ${pct}`, pad + 18, h - pad - badgeH * 0.18)
 
       const link = document.createElement('a')
       const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_')
@@ -200,47 +200,48 @@ export function CameraArOverlay({
   }
 
   return (
-    <div className="absolute inset-0" aria-label="Mô hình 3D trên camera">
-      <div className="pointer-events-none absolute top-3 left-3 z-10 max-w-[60%] rounded-2xl bg-black/70 px-3 py-1.5 text-white shadow-lg backdrop-blur" role="status">
-        <p className="truncate text-lg leading-tight font-bold sm:text-xl">{name}</p>
-        <p className="truncate text-xs text-white/80">
-          <span className="tabular-nums">{(confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%</span>
-          {isFallback && ' · mô hình thay thế'}
-        </p>
-      </div>
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-        {phase === 'ready' && (
+    <div className="absolute inset-0 grid grid-rows-[auto_minmax(0,1fr)_auto] gap-1 p-2" aria-label="Mô hình 3D trên camera">
+      <div className="flex items-start justify-between gap-1">
+        <div className="pointer-events-none min-w-0 rounded-2xl bg-black/70 px-2 py-1.5 text-white shadow-lg backdrop-blur" role="status">
+          <p className="text-sm leading-tight font-bold sm:text-lg">{name}</p>
+          <p className="truncate text-xs text-white/80">
+            <span className="tabular-nums">{confidence === undefined ? 'Đã chọn môn' : (confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'}</span>
+            {isFallback && ' · mô hình thay thế'}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {phase === 'ready' && (
+            <Button
+              variant="outline"
+              className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
+              aria-label={spinning ? 'Tạm dừng xoay 3D' : 'Tiếp tục xoay 3D'}
+              onClick={() => setSpinning((v) => !v)}
+            >
+              {spinning ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+            </Button>
+          )}
           <Button
             variant="outline"
-            className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
-            aria-label={spinning ? 'Tạm dừng xoay 3D' : 'Tiếp tục xoay 3D'}
-            onClick={() => setSpinning((v) => !v)}
+            className="min-h-11 min-w-11 border-white/30 bg-black/70 px-2 text-xs text-white hover:bg-black/85" title="Quét lại"
+            disabled={!cameraReady}
+            onClick={onRescan}
           >
-            {spinning ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+            <RotateCcw size={14} aria-hidden="true" /><span className="max-sm:sr-only">Quét lại</span>
           </Button>
-        )}
-        <Button
-          variant="outline"
-          className="min-h-11 border-white/30 bg-black/70 px-3 text-xs text-white hover:bg-black/85"
-          disabled={!cameraReady}
-          onClick={onRescan}
-        >
-          <RotateCcw size={14} aria-hidden="true" />Quét lại
-        </Button>
-        {onDismiss && (
-          <Button
-            variant="outline"
-            className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
-            aria-label="Tắt lớp 3D trên camera"
-            title="Tắt lớp 3D trên camera"
-            onClick={onDismiss}
-          >
-            <X size={16} aria-hidden="true" />
-          </Button>
-        )}
+          {onDismiss && (
+            <Button
+              variant="outline"
+              className="size-11 min-h-11 border-white/30 bg-black/70 p-0 text-white hover:bg-black/85"
+              aria-label="Tắt lớp 3D trên camera"
+              title="Tắt lớp 3D trên camera"
+              onClick={onDismiss}
+            >
+              <X size={16} aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       </div>
-
-      <div className="absolute inset-x-0 top-14 bottom-24 flex items-center justify-center">
+      <div className="relative flex min-h-0 items-center justify-center">
         {viewerActive && (
           <model-viewer
             key={`${src}:${attempt}`}
@@ -278,7 +279,7 @@ export function CameraArOverlay({
         )}
       </div>
 
-      <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-1">
         {phase === 'ready' && (
           <div className="flex items-center gap-1 rounded-full border border-white/20 bg-black/70 px-2 py-1 text-xs text-white backdrop-blur" role="group" aria-label="Thu phóng mô hình 3D">
             {SCALE_STEPS.map((step, idx) => (
@@ -287,25 +288,25 @@ export function CameraArOverlay({
                 type="button"
                 aria-pressed={scaleIndex === idx}
                 onClick={() => setScaleIndex(idx)}
-                className={`rounded-full px-2.5 py-0.5 font-medium tabular-nums transition-colors ${scaleIndex === idx ? 'bg-primary text-primary-foreground' : 'text-white/80 hover:bg-white/15'}`}
+                className={`min-h-11 min-w-11 rounded-full px-2.5 py-0.5 font-medium tabular-nums transition-colors ${scaleIndex === idx ? 'bg-primary text-primary-foreground' : 'text-white/80 hover:bg-white/15'}`}
               >
                 {step.label}
               </button>
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex w-full items-center justify-center gap-1 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:gap-1 [&>button]:px-1 [&>button]:py-1 max-sm:[&>button]:flex-col">
           <Button
-            className="min-h-11 px-3.5 text-xs shadow-lg sm:text-sm"
+            className="min-h-11 px-2 text-xs shadow-lg sm:text-sm"
             disabled={phase !== 'ready'}
             onClick={() => { if (viewerRef.current) onNativeAr(viewerRef.current) }}
           >
-            <Smartphone size={16} aria-hidden="true" />Mở AR không gian thực
+            <Smartphone size={16} aria-hidden="true" />AR thật
           </Button>
           {onOpenGame && hasInteractiveGame(label) && (
             <Button
               variant="outline"
-              className="min-h-11 border-white/30 bg-black/70 px-3.5 text-xs text-white shadow-lg hover:bg-black/85 sm:text-sm"
+              className="min-h-11 border-white/30 bg-black/70 px-2 text-xs text-white shadow-lg hover:bg-black/85 sm:text-sm"
               disabled={phase !== 'ready'}
               onClick={onOpenGame}
             >
@@ -314,12 +315,12 @@ export function CameraArOverlay({
           )}
           <Button
             variant="outline"
-            className="min-h-11 border-white/30 bg-black/70 px-3 text-xs text-white shadow-lg hover:bg-black/85"
+            className="min-h-11 border-white/30 bg-black/70 px-2 text-xs text-white shadow-lg hover:bg-black/85"
             disabled={phase !== 'ready' || capturing}
             aria-label="Chụp ảnh AR"
             onClick={() => void captureArSnapshot()}
           >
-            <Camera size={16} aria-hidden="true" />Chụp ảnh AR
+            <Camera size={16} aria-hidden="true" />Chụp ảnh
           </Button>
         </div>
       </div>

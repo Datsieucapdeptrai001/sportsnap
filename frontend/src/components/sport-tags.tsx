@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react'
 import { getClasses } from '../lib/api'
 import { sportNameVi } from '../lib/sport-names'
@@ -45,13 +45,13 @@ export function SportTags({
     return () => controller.abort()
   }, [attempt, isControlled])
 
-  const state: TagsState = isControlled
+  const state = useMemo<TagsState>(() => providedClasses !== undefined
     ? providedLoading
       ? { status: 'loading' }
       : providedError
         ? { status: 'error' }
         : { status: 'ready', classes: [...providedClasses] }
-    : internalState
+    : internalState, [providedClasses, providedLoading, providedError, internalState])
 
   const syncScrollHints = useCallback(() => {
     const el = scrollRef.current

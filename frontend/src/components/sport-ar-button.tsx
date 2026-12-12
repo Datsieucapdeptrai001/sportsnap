@@ -29,7 +29,6 @@ export function SportArDialog({ label, predictedLabel, confidence, top3, asset, 
   returnFocusRef: RefObject<HTMLButtonElement | null>; onClose: () => void
   onArReturn?: () => void
 }) {
-  const initialLabelRef = useRef(label)
   const [overrideLabel, setOverrideLabel] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const effectiveOverride = overrideLabel && overrideLabel !== label ? overrideLabel : null
@@ -233,7 +232,7 @@ export function SportArDialog({ label, predictedLabel, confidence, top3, asset, 
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h2 id={titleId} className="break-words text-2xl leading-tight font-bold tracking-[-0.02em] sm:text-3xl">{sportName}</h2>
             <span className="text-xs text-muted-foreground">{displayRawLabel}</span>
-            {confidence !== undefined && currentLabel === initialLabelRef.current && (
+            {confidence !== undefined && currentLabel === (predictedLabel ?? label) && (
               <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
                 {(confidence * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%
               </span>
